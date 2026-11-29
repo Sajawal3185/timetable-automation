@@ -225,11 +225,9 @@ class UploadReviewTest extends TestCase
         // per account, not per address (all these requests share one): staff get 200 an hour
         $this->paper('teacher')->assertCreated()->assertHeader('X-RateLimit-Limit', '200')->assertHeader('X-RateLimit-Remaining', '198');
 
-        // an unlinked teacher is reviewed (D2), so they get the low limit too; so does a "Student" with a capital S
+        // an unlinked teacher is reviewed (D2), so they get the low limit too.
+        // (A "Student" with a capital S can't exist: ck_users_user_role_lowercase.)
         $this->asUser(User::factory()->role('teacher')->create());
-        $this->post('/api/exam-papers', ['course_id' => $this->c1->id, 'title' => 't', 'term' => 'Fall 2025', 'exam_type' => 'final',
-            'file' => Files::upload('p.pdf', Files::pdf())], self::JSON)->assertCreated()->assertHeader('X-RateLimit-Limit', '30');
-        $this->asUser(User::factory()->create(['role' => 'Student']));
         $this->post('/api/exam-papers', ['course_id' => $this->c1->id, 'title' => 't', 'term' => 'Fall 2025', 'exam_type' => 'final',
             'file' => Files::upload('p.pdf', Files::pdf())], self::JSON)->assertCreated()->assertHeader('X-RateLimit-Limit', '30');
     }
