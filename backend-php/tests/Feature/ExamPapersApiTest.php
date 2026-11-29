@@ -56,7 +56,8 @@ class ExamPapersApiTest extends TestCase
 
     public function test_exam_upload_permissions_and_validation(): void
     {
-        $this->upload('student')->assertForbidden();
+        // Students may upload (new in PHP); theirs waits for review (UploadReviewTest has the rest).
+        $this->upload('student')->assertCreated()->assertJsonPath('status', 'pending');
         $this->upload('teacher', ['course_id' => 999])->assertNotFound()->assertExactJson(['detail' => 'Course not found']);
         $this->upload('teacher', ['exam_type' => 'bogus'])->assertStatus(422);
 

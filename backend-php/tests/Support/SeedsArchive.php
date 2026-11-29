@@ -4,6 +4,7 @@ namespace Tests\Support;
 
 use App\Models\Course;
 use App\Models\Department;
+use App\Models\Teacher;
 use App\Models\User;
 use Illuminate\Support\Facades\Storage;
 
@@ -41,6 +42,11 @@ trait SeedsArchive
                 'identifier' => "archive-$key",
                 ...($role === 'hod' ? ['department_id' => $dept->id] : []),
             ]);
+            if ($role === 'teacher') {
+                // Linked to a teacher record, as real staff are: an unlinked teacher's
+                // upload waits for review like a student's (UploadReview, decision D2).
+                Teacher::factory()->create(['name' => $name, 'department_id' => $dept->id, 'user_id' => $this->people[$key]->id]);
+            }
         }
     }
 

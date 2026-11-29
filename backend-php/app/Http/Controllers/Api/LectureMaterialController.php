@@ -9,6 +9,7 @@ use App\Models\Course;
 use App\Models\LectureMaterial;
 use App\Services\ArchiveAccess;
 use App\Services\FileStorage;
+use App\Services\UploadReview;
 use App\Support\InstructorName;
 use App\Support\Paging;
 use App\Support\Text;
@@ -39,6 +40,10 @@ class LectureMaterialController extends Controller
 
         $user = $request->user();
         $instructor = InstructorName::resolve($data['instructor_name'] ?? null, $user);
+        if ($instructor === null) {   // only a student gets null; lectures are listed by instructor
+            abort(422, 'instructor_name is required: whose lecture is this?');
+        }
+        $status = UploadReview::initialStatus($user);   // a student's upload waits for review
         $saved = FileStorage::save($request->file('file'), self::FOLDER, FileStorage::MATERIAL_EXTENSIONS);
 
         $term = Text::strip($data['term'] ?? null);
@@ -55,13 +60,34 @@ class LectureMaterialController extends Controller
                 'content_type' => $saved->contentType,
                 'file_size' => $saved->size,
                 'uploaded_by' => $user->id,
+                'status' => $status,
             ]);
         } catch (Throwable $e) {
             FileStorage::delete($saved->relativePath);
             throw $e;
         }
+        if ($status === LectureMaterial::PENDING) {
+            UploadReview::notifyReviewers($material, $user, 'lecture material');
+        }
 
         return (new LectureMaterialResource($material->refresh()))->response()->setStatusCode(201);
+    }
+
+    /** HOD of the course's department or an admin: make a pending (or rejected) material public. */
+    public function approve(Request $request, int $materialId): LectureMaterialResource
+    {
+        $material = $this->find($materialId);
+
+        return new LectureMaterialResource(UploadReview::decide($material, $request->user(), true, null, 'lecture material')->refresh());
+    }
+
+    /** HOD of the course's department or an admin: refuse a pending material, with an optional note. */
+    public function reject(Request $request, int $materialId): LectureMaterialResource
+    {
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:'.UploadReview::NOTE_MAX]]);
+        $material = $this->find($materialId);
+
+        return new LectureMaterialResource(UploadReview::decide($material, $request->user(), false, $data['note'] ?? null, 'lecture material')->refresh());
     }
 
     /** Newest first. Filters: course_id, instructor_name (part of it), material_type, term, q (title or description). */
@@ -75,7 +101,8 @@ class LectureMaterialController extends Controller
             'q' => ['nullable', 'string'],
         ]);
 
-        $query = LectureMaterial::query();
+        // approved only, unless ?mine=true or a reviewer's ?status= (UploadReview)
+        $query = UploadReview::scopeList(LectureMaterial::query(), $request);
         if (! empty($q['course_id'])) {
             $query->where('course_id', $q['course_id']);
         }
@@ -104,7 +131,7 @@ class LectureMaterialController extends Controller
     public function byCourse(int $courseId): JsonResponse
     {
         $course = Course::find($courseId) ?? abort(404, 'Course not found');
-        $rows = LectureMaterial::where('course_id', $courseId)->orderBy('instructor_name')->orderBy('id')->get();
+        $rows = LectureMaterial::approved()->where('course_id', $courseId)->orderBy('instructor_name')->orderBy('id')->get();
 
         $groups = [];
         $names = [];   // the name on the first row of each group (instructor_name, id order), as Python shows it
@@ -127,14 +154,14 @@ class LectureMaterialController extends Controller
         ]);
     }
 
-    public function show(int $materialId): LectureMaterialResource
+    public function show(Request $request, int $materialId): LectureMaterialResource
     {
-        return new LectureMaterialResource($this->find($materialId));
+        return new LectureMaterialResource($this->findVisible($request, $materialId));
     }
 
-    public function download(int $materialId): StreamedResponse
+    public function download(Request $request, int $materialId): StreamedResponse
     {
-        $material = $this->find($materialId);
+        $material = $this->findVisible($request, $materialId);
 
         return FileStorage::download($material->file_path, $material->original_filename);
     }
@@ -155,5 +182,16 @@ class LectureMaterialController extends Controller
     private function find(int $materialId): LectureMaterial
     {
         return LectureMaterial::find($materialId) ?? abort(404, 'Material not found');
+    }
+
+    /** A pending or rejected material is a 404 to anyone but its uploader and reviewers. */
+    private function findVisible(Request $request, int $materialId): LectureMaterial
+    {
+        $material = $this->find($materialId);
+        if (! UploadReview::canSee($request->user(), $material)) {
+            abort(404, 'Material not found');
+        }
+
+        return $material;
     }
 }

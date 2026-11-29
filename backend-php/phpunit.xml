@@ -35,6 +35,11 @@
         <!-- Tests sign real tokens; a placeholder secret is enough. Codes are never emailed. -->
         <env name="JWT_SECRET_KEY" value="test-only-not-a-real-secret-0123456789abcdef"/>
         <env name="EMAIL_PROVIDER" value="console"/>
+        <!-- Tests never touch real storage, whatever a developer's .env says (Supabase there). -->
+        <env name="UPLOAD_DISK" value="local" force="true"/>
+        <env name="AWS_ENDPOINT" value="http://127.0.0.1:9" force="true"/>
+        <env name="AWS_ACCESS_KEY_ID" value="test" force="true"/>
+        <env name="AWS_SECRET_ACCESS_KEY" value="test" force="true"/>
         <env name="APP_DEBUG" value="false"/>
     </php>
 </phpunit>

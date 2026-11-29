@@ -34,6 +34,15 @@ class InstructorNameTest extends TestCase
         $this->assertSame('Dr. Teacher', InstructorName::resolve('Ms. Sara', $this->teacher));
     }
 
+    public function test_a_student_is_never_the_instructor(): void
+    {
+        $student = (object) ['name' => 'Ali Hassan', 'role' => 'Student'];
+
+        $this->assertSame('Ms. Sara', InstructorName::resolve('  Ms. Sara ', $student));
+        $this->assertNull(InstructorName::resolve(null, $student));
+        $this->assertNull(InstructorName::resolve("\u{00A0} ", $student));
+    }
+
     public function test_missing_or_blank_name_falls_back_to_uploader(): void
     {
         foreach ([null, '', '   '] as $given) {

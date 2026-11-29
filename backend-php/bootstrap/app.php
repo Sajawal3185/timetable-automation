@@ -9,6 +9,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -22,6 +23,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'jwt' => AuthenticateJwt::class,
             'role' => RequireRoles::class,
         ]);
+        // Laravel sorts the middleware it knows (throttle among them) ahead of ours, so
+        // 'throttle:uploads' would run before 'jwt' and never see the user: every upload
+        // would count against the caller's IP address instead of their account.
+        $middleware->prependToPriorityList(before: ThrottleRequests::class, prepend: AuthenticateJwt::class);
 
         // Input arrives exactly as sent, like FastAPI. Laravel would otherwise trim
         // every string (passwords too: "my pass " would be saved as "my pass") and

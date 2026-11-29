@@ -11,19 +11,26 @@ final class InstructorName
      *     cannot put files under a colleague's name.
      *  2. An HOD or admin may name another instructor: a given name that is not blank is used (trimmed).
      *  3. Otherwise the uploader's own name is used ("Unknown" if they have none).
+     *  4. A student (student uploads, new in PHP) is never the instructor: the name
+     *     they give is used, or null when they give none.
      *
      * $uploader is anything with name and role (a User, or a plain object in tests).
      */
-    public static function resolve(?string $given, object $uploader): string
+    public static function resolve(?string $given, object $uploader): ?string
     {
+        $role = strtolower((string) ($uploader->role ?? ''));   // role check ignores case
+        $given = Text::strip($given);
+        if ($role === 'student') {
+            return $given !== '' ? $given : null;
+        }
+
         $own = Text::strip((string) ($uploader->name ?? ''));
         if ($own === '') {
             $own = 'Unknown';
         }
-        if (strtolower((string) ($uploader->role ?? '')) === 'teacher') {   // role check ignores case
+        if ($role === 'teacher') {
             return $own;
         }
-        $given = Text::strip($given);
 
         return $given !== '' ? $given : $own;
     }

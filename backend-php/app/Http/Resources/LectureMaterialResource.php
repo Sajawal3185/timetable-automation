@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Services\UploadReview;
 use App\Support\Fmt;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -26,6 +27,7 @@ class LectureMaterialResource extends JsonResource
             'file_size' => $this->file_size,
             'uploaded_by' => $this->uploaded_by,
             'created_at' => Fmt::dateTime($this->created_at),
+            ...UploadReview::fields($this->resource),   // status, review_note, reviewed_at (new in PHP)
         ];
     }
 }

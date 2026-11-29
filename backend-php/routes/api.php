@@ -80,10 +80,14 @@ Route::prefix('auth')->controller(SignupController::class)->group(function () {
 // --- exam papers (routers/exams.py) -------------------------------------------
 Route::prefix('exam-papers')->controller(ExamPaperController::class)->middleware('jwt')->group(function () {
     Route::get('/', 'index');
-    Route::post('/', 'store')->middleware('role:'.Roles::list(Roles::STAFF));
+    // Anyone logged in; a student's upload waits for review (UploadReview). New in PHP.
+    Route::post('/', 'store')->middleware('throttle:uploads');
     Route::get('/{paperId}', 'show')->whereNumber('paperId');
     Route::get('/{paperId}/download', 'download')->whereNumber('paperId');
     Route::delete('/{paperId}', 'destroy')->whereNumber('paperId');
+    // HOD of the course's department or an admin (checked in UploadReview::decide)
+    Route::post('/{paperId}/approve', 'approve')->whereNumber('paperId')->middleware('role:'.Roles::list(Roles::ADMINS));
+    Route::post('/{paperId}/reject', 'reject')->whereNumber('paperId')->middleware('role:'.Roles::list(Roles::ADMINS));
 });
 
 // --- health -------------------------------------------------------------------
@@ -92,11 +96,15 @@ Route::get('/health', HealthController::class);
 // --- lecture materials (routers/materials.py) --------------------------------
 Route::prefix('lecture-materials')->controller(LectureMaterialController::class)->middleware('jwt')->group(function () {
     Route::get('/', 'index');
-    Route::post('/', 'store')->middleware('role:'.Roles::list(Roles::STAFF));
+    // Anyone logged in; a student's upload waits for review (UploadReview). New in PHP.
+    Route::post('/', 'store')->middleware('throttle:uploads');
     Route::get('/by-course/{courseId}', 'byCourse')->whereNumber('courseId');   // before /{materialId}
     Route::get('/{materialId}', 'show')->whereNumber('materialId');
     Route::get('/{materialId}/download', 'download')->whereNumber('materialId');
     Route::delete('/{materialId}', 'destroy')->whereNumber('materialId');
+    // HOD of the course's department or an admin (checked in UploadReview::decide)
+    Route::post('/{materialId}/approve', 'approve')->whereNumber('materialId')->middleware('role:'.Roles::list(Roles::ADMINS));
+    Route::post('/{materialId}/reject', 'reject')->whereNumber('materialId')->middleware('role:'.Roles::list(Roles::ADMINS));
 });
 
 // --- makeup classes (routers/makeup.py) --------------------------------------

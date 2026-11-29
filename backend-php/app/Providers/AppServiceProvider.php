@@ -75,6 +75,15 @@ class AppServiceProvider extends ServiceProvider
         // minute per account from ANY address caps guessing even then.
         // login and activate use this one limiter, so they share one budget.
         // Over a limit: 429 {"detail": "Too Many Attempts."} plus Retry-After.
+        // Uploads (exam papers + lecture materials share it): students may upload now,
+        // so a few accounts can't fill the storage. Per account; staff get more room.
+        RateLimiter::for('uploads', function (Request $request) {
+            $user = $request->user();
+            $perHour = $user && $user->role !== 'student' ? 200 : 30;
+
+            return Limit::perHour($perHour)->by('uploads:'.($user?->id ?? ClientIp::of($request)));
+        });
+
         RateLimiter::for('auth', function (Request $request) {
             // The same Identifiers::normalize() as login and activate (trim + lowercase),
             // so "Ali", "ali" and " ALI " share one budget.
