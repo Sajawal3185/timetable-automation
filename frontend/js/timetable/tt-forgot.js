@@ -116,6 +116,7 @@
       });
       stopResendWait();
       clearPasswords();
+      T.show(msg, "");
       T.loggedOut();   // the server ended every old session; forget them here too
       goTo("done");
     } catch (err) {

@@ -51,7 +51,7 @@ export async function open(page, who = null, { mock = false, wait = 1500 } = {})
         w.localStorage.setItem("numlUser", JSON.stringify(session.me));
       }
       w.fetch = (u, o) => fetch(u, o);   // Node's fetch, FormData, File, Blob work together
-      w.FormData = FormData; w.File = File; w.Blob = Blob;
+      w.FormData = FormData; w.File = File; w.Blob = Blob; w.TextEncoder = TextEncoder;   // browsers have it, jsdom does not
       w.URL.createObjectURL = () => "blob:test"; w.URL.revokeObjectURL = () => {};
       w.alert = (m) => errors.push("alert: " + m);
       w.confirm = () => true;
