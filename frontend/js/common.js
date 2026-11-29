@@ -26,7 +26,8 @@
     papers: "pastpapers.html",
     lectures: "lecture.html",
     resources: "tools-resources.html",
-    gpa: "gpacal.html"
+    gpa: "gpacal.html",
+    review: "review-uploads.html"
   };
 
   /* Pages that work WITHOUT being logged in. Everything else is protected. */
@@ -158,7 +159,11 @@
     nav.className = "numl-nav";
     nav.setAttribute("aria-label", "Main navigation");
 
-    NAV_ITEMS.forEach((item) => {
+    // HODs and admins also review student uploads (the backend checks the role).
+    const items = isAdmin(getUser())
+      ? [...NAV_ITEMS, { href: PAGES.review, label: "Review Uploads" }]
+      : NAV_ITEMS;
+    items.forEach((item) => {
       const a = document.createElement("a");
       a.href = item.href;
       a.textContent = item.label;

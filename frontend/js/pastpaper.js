@@ -1,579 +1,268 @@
+/* ==========================================================================
+   pastpaper.js  -  pastpapers.html. Needs common.js, api.js, archive.js first.
+
+   Filters: department -> subject (course) -> year -> paper type, then
+   GET /api/exam-papers lists the approved papers.
+   Upload: one POST /api/exam-papers per chosen file. Anyone logged in may
+   upload; a student's paper waits for an HOD or admin to approve it, and the
+   "My uploads" list shows where each of your uploads stands.
+   ========================================================================== */
 const $ = id => document.getElementById(id);
 const thisYear = new Date().getFullYear();
+const FIRST_YEAR = 2015;
+const MAX_FILES = 10;
+const MAX_MB = 20;
 
-// ---------- Departments ----------
-const DEPARTMENTS = [
-  { code: "SE", name: "Software Engineering" },
-  { code: "AI", name: "Artificial Intelligence" },
-  { code: "CS", name: "Computer Science" },
-  { code: "IT", name: "Information Technology" }
+// The backend's exam types (StoreExamPaperRequest::TYPES)
+const PAPER_TYPES = [
+  { value: "midterm", label: "Midterm" },
+  { value: "final", label: "Final" },
+  { value: "quiz", label: "Quiz" },
+  { value: "sessional", label: "Sessional" },
+  { value: "other", label: "Other" }
 ];
+const typeLabel = value => (PAPER_TYPES.find(t => t.value === value) || { label: value }).label;
+const ALLOWED = /\.(pdf|png|jpe?g|docx?)$/i;   // FileStorage::PAPER_EXTENSIONS
+const SEMESTERS = ["Fall", "Spring", "Summer"];
 
-// ---------- Subjects ----------
-const SUBJECTS = [];
+let catalog = null;
 
-function addSubjects(dept, list) {
-  list.forEach(name => {
-    SUBJECTS.push({ dept, name });
+function years() {
+  const list = [];
+  for (let y = thisYear; y >= FIRST_YEAR; y--) list.push({ value: y, label: String(y) });
+  return list;
+}
+
+const deptOptions = () => catalog.departments.map(d => ({ value: d.id, label: d.code + " - " + d.name }));
+const courseOptions = deptId => catalog.coursesOf(deptId).map(c => ({ value: c.id, label: c.code + " - " + c.title }));
+
+// ---------- Filters ----------
+function initFilters() {
+  NUML.fillSelect($("fDept"), deptOptions(), "Choose Department");
+  NUML.fillSelect($("fSubject"), [], "Choose Subject");
+  NUML.fillSelect($("fYear"), years(), "Choose Year");
+  NUML.fillSelect($("fType"), PAPER_TYPES, "Choose Paper Type");
+  NUML.lockSelect($("fSubject"), true);
+  NUML.lockSelect($("fYear"), true);
+  NUML.lockSelect($("fType"), true);
+
+  $("fDept").addEventListener("change", () => {
+    NUML.fillSelect($("fSubject"), courseOptions($("fDept").value), "Choose Subject");
+    NUML.fillSelect($("fYear"), years(), "Choose Year");
+    NUML.fillSelect($("fType"), PAPER_TYPES, "Choose Paper Type");
+    NUML.lockSelect($("fSubject"), false);
+    NUML.lockSelect($("fYear"), true);
+    NUML.lockSelect($("fType"), true);
+    show();
   });
-}
-
-// ---------- Software Engineering ----------
-addSubjects("SE", [
-  "Application of Information and Communication Technology",
-  "Programming Fundamentals",
-  "Calculus and Analytical Geometry",
-  "Discrete Structures",
-  "Object Oriented Programming",
-  "Software Engineering",
-  "Data Structure and Algorithms",
-  "Linear Algebra",
-  "Operating Systems",
-  "Software Design & Architecture",
-  "Formal Methods in SE",
-  "Database Systems",
-  "Business Process Engineering",
-  "Software Requirements Engineering",
-  "Probability & Statistics",
-  "Software Construction & Development",
-  "Artificial Intelligence",
-  "Human Computer Interaction",
-  "Computer Networks",
-  "Visual Programming",
-  "Information Security",
-  "Software Quality Engineering",
-  "Web Engineering",
-  "Mobile App Development",
-  "Software Re-Engineering",
-  "Software Project Management",
-  "Operation Research",
-  "Game Development",
-  "Software Process Improvement",
-  "Web Engineering II",
-  "Applied Physics",
-  "Functional English",
-  "Islamic Studies",
-  "Ideology and Constitution of Pakistan",
-  "Expository Writing",
-  "Introduction to Psychology",
-  "Technical & Business Writing",
-  "Professional Practices",
-  "Entrepreneurship",
-  "Social Service",
-  "Accounting Fundamentals"
-]);
-
-// ---------- Computer Science ----------
-addSubjects("CS", [
-  "Application of Information and Communication Technology",
-  "Programming Fundamentals",
-  "Math-I",
-  "Calculus and Analytical Geometry",
-  "Discrete Structures",
-  "Object Oriented Programming",
-  "Math-II",
-  "Digital Logic Design",
-  "Data Structures",
-  "Database System",
-  "Linear Algebra",
-  "Artificial Intelligence",
-  "Software Engineering",
-  "Computer Organization and Assembly Language",
-  "Web Technology",
-  "Computer Architecture",
-  "Analysis of Algorithms",
-  "Multi Variable Calculus",
-  "Statistics and Probability",
-  "Operating System",
-  "Web Engineering",
-  "Theory of Automata",
-  "Computer Networks",
-  "Numerical Analysis",
-  "Advanced Programming (VP)",
-  "Advanced Database Management System",
-  "HCI and Computer Graphics",
-  "Compiler Construction",
-  "Parallel and Distributed Computing",
-  "Software Testing and Quality Assurance",
-  "Mobile Application Development",
-  "Cloud Computing",
-  "Information Security",
-  "Functional English",
-  "Islamic Studies",
-  "Applied Physics",
-  "Pakistan Studies",
-  "Expository Writing",
-  "Civics and Community Engagement",
-  "Ideology and Constitution of Pakistan",
-  "Digital Marketing",
-  "Fehm-e-Quran I",
-  "Professional Practices",
-  "Technology Entrepreneurship",
-  "Fehm-e-Quran II",
-  "Technical and Business Writing",
-  "Foreign Language",
-  "Financial Management"
-]);
-
-// ---------- Artificial Intelligence ----------
-addSubjects("AI", [
-  "Application of Information and Communication Technology",
-  "Programming Fundamentals",
-  "Functional English",
-  "Applied Physics",
-  "Islamic Studies",
-  "Discrete Structures",
-  "Math-I",
-  "Object Oriented Programming",
-  "Calculus and Analytical Geometry",
-  "Digital Logic Design",
-  "Expository Writing",
-  "Civics and Community Engagement",
-  "Ideology and Constitution of Pakistan",
-  "Math-II",
-  "Data Structures",
-  "Programming for Artificial Intelligence",
-  "Professional Practices",
-  "Statistics and Probability",
-  "Multivariable Calculus",
-  "Computer Networks",
-  "Digital Marketing",
-  "Advanced Statistics",
-  "Analysis of Algorithms",
-  "Artificial Intelligence",
-  "Database Systems",
-  "Linear Algebra",
-  "Artificial Neural Network",
-  "Software Engineering",
-  "Machine Learning",
-  "Knowledge Representation & Reasoning",
-  "Computer Organization & Assembly Language",
-  "Accounting Fundamentals",
-  "Operating System",
-  "Computer Vision",
-  "Natural Language Processing",
-  "Data Mining",
-  "Technical and Business Writing",
-  "Parallel & Distributed Computing",
-  "HCI & Computer Graphics",
-  "Theory of Automata",
-  "Fuzzy Systems",
-  "Reinforcement Learning",
-  "Technology Entrepreneurship",
-  "Information Security"
-]);
-
-// ---------- Information Technology ----------
-addSubjects("IT", [
-  "Programming Fundamentals",
-  "Application of Information and Communication Technology",
-  "Islamic Studies",
-  "Applied Physics",
-  "Functional English",
-  "Human Resource Management",
-  "Expository Writing",
-  "Object Oriented Programming",
-  "Discrete Structures",
-  "Software Engineering",
-  "Calculus & Analytical Geometry",
-  "Pakistan Studies",
-  "Introduction to Psychology",
-  "Data Structures",
-  "Linear Algebra",
-  "Enterprise System",
-  "Professional Practices",
-  "Computer Networks",
-  "Ideology and Constitution of Pakistan",
-  "Database Systems",
-  "Operating Systems",
-  "Software Requirement Engineering",
-  "Multivariable Calculus",
-  "Entrepreneurship",
-  "Civics and Community Engagement",
-  "System & Network Administration",
-  "Database Administration & Management",
-  "Digital Logic Design",
-  "Analysis of Algorithm",
-  "Information Security",
-  "Digital Marketing",
-  "Technical & Business Writing",
-  "IT Infrastructure",
-  "Artificial Intelligence",
-  "Web Technologies",
-  "Probability & Statistics",
-  "Mobile Application Development",
-  "Software Project Management",
-  "Parallel & Distributed Computing",
-  "Computer Organization & Assembly Language",
-  "Virtual Systems and Services",
-  "Cyber Security",
-  "Fundamentals of DevOps",
-  "Foreign Language"
-]);
-
-// ---------- Demo Papers ----------
-const papers = [
-  {
-    id: 1,
-    dept: "SE",
-    subject: "Data Structure and Algorithms",
-    year: 2024,
-    type: "Midterm",
-    status: "approved",
-    files: [
-      {
-        name: "dsa-2024-midterm.pdf",
-        url: "../papers/dsa-2024-midterm.pdf"
-      }
-    ]
-  },
-  {
-    id: 2,
-    dept: "SE",
-    subject: "Operating Systems",
-    year: 2023,
-    type: "Final",
-    status: "approved",
-    files: [
-      {
-        name: "os-2023-final-page1.jpg",
-        url: "../papers/os-2023-final-1.jpg"
-      },
-      {
-        name: "os-2023-final-page2.jpg",
-        url: "../papers/os-2023-final-2.jpg"
-      }
-    ]
-  },
-  {
-    id: 3,
-    dept: "SE",
-    subject: "Database Systems",
-    year: 2023,
-    type: "Final",
-    status: "approved",
-    files: [
-      {
-        name: "database-2023-final.pdf",
-        url: "../papers/database-2023-final.pdf"
-      }
-    ]
-  }
-];
-
-// ---------- Dropdown Helpers ----------
-function fill(select, items, placeholder) {
-  select.replaceChildren();
-
-  const firstOption = new Option(placeholder, "");
-  firstOption.disabled = true;
-  firstOption.selected = true;
-  select.add(firstOption);
-
-  items.forEach(item => {
-    select.add(new Option(item.label, String(item.value)));
+  $("fSubject").addEventListener("change", () => {
+    NUML.lockSelect($("fYear"), false);
+    NUML.lockSelect($("fType"), true);
+    show();
   });
-
-  select.value = "";
+  $("fYear").addEventListener("change", () => {
+    NUML.lockSelect($("fType"), false);
+    show();
+  });
+  $("fType").addEventListener("change", show);
 }
 
-function lock(select, locked) {
-  select.disabled = locked;
-  select.classList.toggle("locked", locked);
+// ---------- Results ----------
+function paperCard(paper) {
+  const card = document.createElement("article");
+  card.className = "paper-card";
+
+  const heading = document.createElement("h3");
+  heading.textContent = paper.title;
+
+  const details = document.createElement("p");
+  details.textContent = [catalog.courseLabel(paper.course_id), paper.term, typeLabel(paper.exam_type)]
+    .filter(Boolean).join(" · ");
+
+  const by = document.createElement("p");
+  by.textContent = paper.instructor_name ? "Instructor: " + paper.instructor_name : "";
+
+  const files = document.createElement("ul");
+  files.className = "files";
+  const item = document.createElement("li");
+  const name = document.createElement("span");
+  name.textContent = paper.original_filename + (paper.file_size ? " (" + NUML.fileSize(paper.file_size) + ")" : "");
+
+  const path = "/api/exam-papers/" + paper.id + "/download";
+  const view = document.createElement("button");
+  view.type = "button";
+  view.className = "btn";
+  view.textContent = "View";
+  view.addEventListener("click", () => NUML.openFile(path, paper.original_filename, "view"));
+  const download = document.createElement("button");
+  download.type = "button";
+  download.className = "btn solid";
+  download.textContent = "Download";
+  download.addEventListener("click", () => NUML.openFile(path, paper.original_filename, "download"));
+
+  item.append(name, view, download);
+  files.append(item);
+  card.append(heading, details);
+  if (paper.instructor_name) card.append(by);
+  card.append(files);
+  return card;
 }
 
-// ---------- Department Options ----------
-function getDepartmentOptions() {
-  return DEPARTMENTS.map(dept => ({
-    value: dept.code,
-    label: `${dept.code} - ${dept.name}`
-  }));
-}
+let searchNo = 0;   // only the newest search may draw the list (answers can arrive out of order)
 
-// ---------- Subject Options ----------
-function getSubjectOptions(dept) {
-  return SUBJECTS
-    .filter(subject => subject.dept === dept)
-    .map(subject => ({
-      value: subject.name,
-      label: subject.name
-    }));
-}
-
-// ---------- Years ----------
-function getYears() {
-  const years = [];
-
-  for (let year = thisYear; year >= 2020; year--) {
-    years.push({
-      value: year,
-      label: String(year)
-    });
-  }
-
-  return years;
-}
-
-// ---------- Paper Types ----------
-function getPaperTypes() {
-  return [
-    { value: "Midterm", label: "Midterm" },
-    { value: "Final", label: "Final" }
-  ];
-}
-
-// ---------- Initialise Dropdowns ----------
-function initDropdowns() {
-  fill($("fDept"), getDepartmentOptions(), "Choose Department");
-  fill($("fSubject"), [], "Choose Subject");
-  fill($("fYear"), getYears(), "Choose Year");
-  fill($("fType"), getPaperTypes(), "Choose Paper Type");
-
-  fill($("uDept"), getDepartmentOptions(), "Choose Department");
-  fill($("uSubject"), [], "Choose Subject");
-  fill($("uYear"), getYears(), "Choose Year");
-  fill($("uType"), getPaperTypes(), "Choose Paper Type");
-
-  // Filter sequence
-  lock($("fDept"), false);
-  lock($("fSubject"), true);
-  lock($("fYear"), true);
-  lock($("fType"), true);
-
-  // Upload sequence
-  lock($("uDept"), false);
-  lock($("uSubject"), true);
-  lock($("uYear"), true);
-  lock($("uType"), true);
-}
-
-// ---------- Display Papers ----------
-function show() {
-  const dept = $("fDept").value;
-  const subject = $("fSubject").value;
+async function show() {
+  const mine = ++searchNo;
+  const course = $("fSubject").value;
   const year = $("fYear").value;
   const type = $("fType").value;
-
   const list = $("list");
   list.replaceChildren();
+  $("empty").hidden = true;
 
-  if (!dept || !subject || !year || !type) {
+  if (!course || !year || !type) {
     $("hint").hidden = false;
-    $("empty").hidden = true;
     return;
   }
-
   $("hint").hidden = true;
 
-  const results = papers
-    .filter(paper => paper.status === "approved")
-    .filter(paper => paper.dept === dept)
-    .filter(paper => paper.subject === subject)
-    .filter(paper => String(paper.year) === year)
-    .filter(paper => paper.type === type);
-
-  results.forEach(paper => {
-    const card = document.createElement("article");
-    card.className = "paper-card";
-
-    const heading = document.createElement("h3");
-    heading.textContent = paper.subject;
-
-    const details = document.createElement("p");
-    details.textContent =
-      `${paper.dept} · ${paper.year} · ${paper.type}`;
-
-    const fileList = document.createElement("ul");
-    fileList.className = "files";
-
-    paper.files.forEach(file => {
-      const item = document.createElement("li");
-
-      const fileName = document.createElement("span");
-      fileName.textContent = file.name;
-
-      const view = document.createElement("a");
-      view.className = "btn";
-      view.href = file.url;
-      view.target = "_blank";
-      view.rel = "noopener";
-      view.textContent = "View";
-
-      const download = document.createElement("a");
-      download.className = "btn solid";
-      download.href = file.url;
-      download.download = file.name;
-      download.textContent = "Download";
-
-      item.append(fileName, view, download);
-      fileList.append(item);
-    });
-
-    card.append(heading, details, fileList);
-    list.append(card);
-  });
-
-  $("empty").hidden = results.length > 0;
+  try {
+    const query = new URLSearchParams({ course_id: course, year, exam_type: type, limit: 100 });
+    const papers = await NUML.api("/api/exam-papers?" + query);
+    if (mine !== searchNo) return;   // a newer search started meanwhile
+    list.replaceChildren();
+    papers.forEach(p => list.append(paperCard(p)));
+    $("empty").hidden = papers.length > 0;
+  } catch (err) {
+    $("note").textContent = NUML.errorText(err);
+  }
 }
 
-// ---------- Filter Events ----------
-$("fDept").addEventListener("change", () => {
-  const dept = $("fDept").value;
-
-  fill($("fSubject"), getSubjectOptions(dept), "Choose Subject");
-  fill($("fYear"), getYears(), "Choose Year");
-  fill($("fType"), getPaperTypes(), "Choose Paper Type");
-
-  lock($("fSubject"), !dept);
-  lock($("fYear"), true);
-  lock($("fType"), true);
-
-  show();
-});
-
-$("fSubject").addEventListener("change", () => {
-  fill($("fYear"), getYears(), "Choose Year");
-  fill($("fType"), getPaperTypes(), "Choose Paper Type");
-
-  lock($("fYear"), !$("fSubject").value);
-  lock($("fType"), true);
-
-  show();
-});
-
-$("fYear").addEventListener("change", () => {
-  fill($("fType"), getPaperTypes(), "Choose Paper Type");
-
-  lock($("fType"), !$("fYear").value);
-
-  show();
-});
-
-$("fType").addEventListener("change", show);
-
-// ---------- Upload Events ----------
-$("uDept").addEventListener("change", () => {
-  const dept = $("uDept").value;
-
-  fill($("uSubject"), getSubjectOptions(dept), "Choose Subject");
-  fill($("uYear"), getYears(), "Choose Year");
-  fill($("uType"), getPaperTypes(), "Choose Paper Type");
-
-  lock($("uSubject"), !dept);
-  lock($("uYear"), true);
-  lock($("uType"), true);
-});
-
-$("uSubject").addEventListener("change", () => {
-  fill($("uYear"), getYears(), "Choose Year");
-  fill($("uType"), getPaperTypes(), "Choose Paper Type");
-
-  lock($("uYear"), !$("uSubject").value);
-  lock($("uType"), true);
-});
-
-$("uYear").addEventListener("change", () => {
-  fill($("uType"), getPaperTypes(), "Choose Paper Type");
-
-  lock($("uType"), !$("uYear").value);
-});
-
-// ---------- Reset Upload Form ----------
+// ---------- Upload ----------
 function resetUploadForm() {
   $("uploadForm").reset();
-
-  fill($("uDept"), getDepartmentOptions(), "Choose Department");
-  fill($("uSubject"), [], "Choose Subject");
-  fill($("uYear"), getYears(), "Choose Year");
-  fill($("uType"), getPaperTypes(), "Choose Paper Type");
-
-  lock($("uDept"), false);
-  lock($("uSubject"), true);
-  lock($("uYear"), true);
-  lock($("uType"), true);
+  NUML.fillSelect($("uDept"), deptOptions(), "Choose Department");
+  NUML.fillSelect($("uSubject"), [], "Choose Subject");
+  NUML.fillSelect($("uSemester"), SEMESTERS.map(s => ({ value: s, label: s })), "Choose Semester");
+  NUML.fillSelect($("uYear"), years(), "Choose Year");
+  NUML.fillSelect($("uType"), PAPER_TYPES, "Choose Paper Type");
+  NUML.lockSelect($("uSubject"), true);
 }
 
-// ---------- Open and Close Upload Form ----------
-$("toggleUpload").addEventListener("click", () => {
-  $("uploadForm").hidden = !$("uploadForm").hidden;
-  $("uMsg").textContent = "";
-  $("uMsg").className = "form-msg";
-});
-
-$("cancelUpload").addEventListener("click", () => {
-  resetUploadForm();
-  $("uploadForm").hidden = true;
-  $("uMsg").textContent = "";
-});
-
-// ---------- Submit Paper ----------
-$("uploadForm").addEventListener("submit", event => {
-  event.preventDefault();
-
+function setupUpload() {
+  const form = $("uploadForm");
   const message = $("uMsg");
-  const dept = $("uDept").value;
-  const subject = $("uSubject").value;
-  const year = Number($("uYear").value);
-  const type = $("uType").value;
-  const files = Array.from($("uFile").files);
+  const me = NUML.getUser();
+  const staff = me && me.role !== "student";
+  $("uploadNote").textContent = staff
+    ? "Your upload is published right away."
+    : "An HOD or admin checks every student upload before it appears for everyone. You can follow it under \"My uploads\".";
 
-  message.className = "form-msg error";
-
-  if (!dept || !subject || !year || !type) {
-    message.textContent = "Please complete all fields.";
-    return;
-  }
-
-  if (year < 2020 || year > thisYear) {
-    message.textContent =
-      `Please select a year from 2020 to ${thisYear}.`;
-    return;
-  }
-
-  if (files.length === 0) {
-    message.textContent = "Please choose a file.";
-    return;
-  }
-
-  if (files.length > 10) {
-    message.textContent = "You can upload a maximum of 10 files.";
-    return;
-  }
-
-  for (const file of files) {
-    if (!/\.(pdf|jpe?g|png|webp)$/i.test(file.name)) {
-      message.textContent =
-        "Only PDF, JPG, PNG and WEBP files are allowed.";
-      return;
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-      message.textContent =
-        `${file.name} exceeds the 10 MB limit.`;
-      return;
-    }
-  }
-
-  papers.push({
-    id: Date.now(),
-    dept,
-    subject,
-    year,
-    type,
-    status: "pending",
-    files: files.map(file => ({
-      name: file.name,
-      url: URL.createObjectURL(file)
-    }))
+  resetUploadForm();
+  $("uDept").addEventListener("change", () => {
+    NUML.fillSelect($("uSubject"), courseOptions($("uDept").value), "Choose Subject");
+    NUML.lockSelect($("uSubject"), false);
+  });
+  $("toggleUpload").addEventListener("click", () => {
+    form.hidden = !form.hidden;
+    message.textContent = "";
+    message.className = "form-msg";
+  });
+  $("cancelUpload").addEventListener("click", () => {
+    resetUploadForm();
+    form.hidden = true;
+    message.textContent = "";
   });
 
-  resetUploadForm();
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const courseId = $("uSubject").value;
+    const semester = $("uSemester").value;
+    const year = $("uYear").value;
+    const type = $("uType").value;
+    const instructor = $("uInstructor").value.trim();
+    const files = Array.from($("uFile").files);
+    message.className = "form-msg error";
 
-  message.className = "form-msg ok";
-  message.textContent =
-    "Demo only: nothing was uploaded. Uploads will work once the backend is connected.";
-});
+    if (!courseId || !semester || !year || !type) {
+      message.textContent = "Please complete all fields.";
+      return;
+    }
+    if (files.length === 0) {
+      message.textContent = "Please choose a file.";
+      return;
+    }
+    if (files.length > MAX_FILES) {
+      message.textContent = `You can upload at most ${MAX_FILES} files at once.`;
+      return;
+    }
+    for (const file of files) {
+      if (!ALLOWED.test(file.name)) {
+        message.textContent = `${file.name}: only PDF, JPG, PNG, DOC and DOCX files are allowed.`;
+        return;
+      }
+      if (file.size > MAX_MB * 1024 * 1024) {
+        message.textContent = `${file.name} is over the ${MAX_MB} MB limit.`;
+        return;
+      }
+    }
+
+    const course = catalog.course(courseId);
+    const title = `${course ? course.code : "Paper"} ${typeLabel(type)} ${semester} ${year}`;
+    const submit = form.querySelector("button[type=submit]");
+    submit.disabled = true;
+    message.className = "form-msg";
+    message.textContent = "Uploading...";
+
+    let pending = 0;
+    let done = 0;
+    try {
+      for (const [i, file] of files.entries()) {
+        const paper = await NUML.upload("/api/exam-papers", {
+          course_id: courseId,
+          title: files.length > 1 ? `${title} (${i + 1})` : title,
+          term: `${semester} ${year}`,
+          exam_type: type,
+          year,
+          instructor_name: instructor
+        }, file);
+        done++;
+        if (paper.status === "pending") pending++;
+      }
+      message.className = "form-msg ok";
+      message.textContent = pending
+        ? `Thank you! ${done} file(s) sent for review. They appear here once an HOD or admin approves them.`
+        : `Uploaded ${done} file(s).`;
+      resetUploadForm();
+      show();
+    } catch (err) {
+      message.className = "form-msg error";
+      message.textContent = (done ? `${done} file(s) uploaded, then: ` : "") + NUML.errorText(err);
+    } finally {
+      submit.disabled = false;
+      refreshMine();
+    }
+  });
+}
+
+function refreshMine() {
+  return NUML.renderMyUploads({
+    path: "/api/exam-papers",
+    host: $("mineList"),
+    section: $("mine"),
+    what: "paper",
+    describe: p => [p.term, typeLabel(p.exam_type), p.original_filename].filter(Boolean).join(" · ")
+  });
+}
 
 // ---------- Start ----------
-initDropdowns();
-show();
+(async function init() {
+  try {
+    catalog = await NUML.catalog();
+  } catch (err) {
+    $("note").textContent = "Subjects could not be loaded: " + NUML.errorText(err);
+    return;
+  }
+  initFilters();
+  setupUpload();
+  refreshMine();
+})();
