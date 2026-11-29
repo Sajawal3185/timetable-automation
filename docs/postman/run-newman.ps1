@@ -14,9 +14,9 @@ $folders = @(
 )
 if ($WithImport) { $folders += "10. Real import (CHANGES THE DATA)" }
 
-$args = @("run", "docs/postman/portal.postman_collection.json",
+$newmanArgs = @("run", "docs/postman/portal.postman_collection.json",
           "--working-dir", ".",
           "--env-var", "base_url=$BaseUrl", "--env-var", "password=$Password")
-foreach ($f in $folders) { $args += @("--folder", $f) }
+foreach ($f in $folders) { $newmanArgs += @("--folder", $f) }
 
-newman @args
+newman @newmanArgs
