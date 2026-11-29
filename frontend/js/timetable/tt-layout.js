@@ -200,15 +200,22 @@
   }
 
   /* Small shared lookups. The timetable API returns ids only, so every page
-     resolves course and room names from /api/courses and /api/rooms. There is
-     no /api/sections or /api/teachers endpoint yet, so those stay as "#id". */
+     resolves names from /api/courses, /api/rooms, /api/sections and
+     /api/teachers. The last two exist only on the PHP backend: if they fail
+     (FastAPI answers 404), sections and teachers fall back to "#id" instead
+     of breaking the page. */
   async function loadNames() {
-    const [courses, rooms] = await Promise.all([
+    const optional = (path) => window.TTApi.request("GET", path).catch(() => []);
+    const [courses, rooms, sections, teachers] = await Promise.all([
       window.TTApi.request("GET", "/api/courses", { query: { limit: 500 } }),
-      window.TTApi.request("GET", "/api/rooms", { query: { limit: 500 } })
+      window.TTApi.request("GET", "/api/rooms", { query: { limit: 500 } }),
+      optional("/api/sections"),
+      optional("/api/teachers")
     ]);
     const courseById = new Map(courses.map((c) => [c.id, c]));
     const roomById = new Map(rooms.map((r) => [r.id, r]));
+    const sectionById = new Map(sections.map((s) => [s.id, s]));
+    const teacherById = new Map(teachers.map((t) => [t.id, t]));
     return {
       course: (id) => courseById.get(id) || null,
       courseLabel: (id) => {
@@ -221,8 +228,12 @@
         const r = roomById.get(id);
         return r ? r.name : "Room #" + id;
       },
-      sectionLabel: (id) => "Section #" + id,
-      teacherLabel: (id) => (id == null ? "No teacher" : "Teacher #" + id)
+      sectionLabel: (id) => { const s = sectionById.get(id); return s ? s.name : "Section #" + id; },
+      teacherLabel: (id) => {
+        if (id == null) return "No teacher";
+        const t = teacherById.get(id);
+        return t ? t.name : "Teacher #" + id;
+      }
     };
   }
 

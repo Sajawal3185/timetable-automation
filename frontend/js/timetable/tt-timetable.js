@@ -47,8 +47,8 @@
     return;
   }
 
-  /* Build one card per class. Students see the room (and which teacher is
-     not known by name yet); teachers see the section they teach. */
+  /* Build one card per class. Students see the room and the teacher's name;
+     teachers see the section they teach (names from TT.loadNames). */
   function classCard(item, isMakeup) {
     const lines = [
       TT.el("span", { className: "tt-time", text: TT.hhmm(item.start_time) + " – " + TT.hhmm(item.end_time) }),

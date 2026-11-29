@@ -391,6 +391,23 @@
     return { status: 200, data: rows.slice(skip, skip + Number(q.limit || 100)).map((c) => pick(c, SHAPES.CourseOut)) };
   });
 
+  // PHP backend only (RoomController sections() / teachers()): names for the
+  // timetable. user_id and ?unlinked are for admins only, as in PHP.
+  route("GET", /^\/api\/sections$/, (db, req) => {
+    currentUser(db, req.token);
+    let rows = db.sections.slice().sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+    if (req.query.department_id) rows = rows.filter((s) => s.department_id === Number(req.query.department_id));
+    return { status: 200, data: rows.map((s) => pick(s, ["id", "name", "department_id", "student_count"])) };
+  });
+
+  route("GET", /^\/api\/teachers$/, (db, req) => {
+    const admin = currentUser(db, req.token).role === "admin";
+    let rows = db.teachers.slice().sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+    if (req.query.department_id) rows = rows.filter((t) => t.department_id === Number(req.query.department_id));
+    if (admin && ["true", "1"].includes(String(req.query.unlinked))) rows = rows.filter((t) => t.user_id == null);
+    return { status: 200, data: rows.map((t) => pick(t, admin ? ["id", "name", "department_id", "user_id"] : ["id", "name", "department_id"])) };
+  });
+
   // routers/makeup.py list_makeup_classes()
   route("GET", /^\/api\/makeup$/, (db, req) => {
     currentUser(db, req.token);
