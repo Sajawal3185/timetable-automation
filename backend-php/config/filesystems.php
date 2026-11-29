@@ -47,6 +47,8 @@ return [
             'report' => false,
         ],
 
+        // Uploads on Render use this disk (UPLOAD_DISK=s3) pointed at Supabase Storage's
+        // S3 endpoint, because Render's own disk is wiped on every redeploy. See DEPLOY.md.
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
@@ -54,10 +56,18 @@ return [
             'region' => env('AWS_DEFAULT_REGION'),
             'bucket' => env('AWS_BUCKET'),
             'url' => env('AWS_URL'),
+            // https://<project-ref>.storage.supabase.co/storage/v1/s3
             'endpoint' => env('AWS_ENDPOINT'),
-            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            // Supabase only understands path-style URLs (endpoint/bucket/key).
+            'use_path_style_endpoint' => filter_var(env('AWS_USE_PATH_STYLE_ENDPOINT', false), FILTER_VALIDATE_BOOLEAN),
+            // Since SDK 3.337 every upload carries a CRC32 checksum by default, which
+            // S3-compatible services such as Supabase may refuse. Only when S3 requires one.
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
             'throw' => false,
-            'report' => false,
+            // A failed write still answers "Could not save the file" (500), but the
+            // reason (wrong key, missing bucket...) now reaches the log.
+            'report' => true,
         ],
 
     ],

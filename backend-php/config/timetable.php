@@ -67,7 +67,8 @@ return [
 
     // --- File uploads (exam papers, lecture materials) ----------------------
     // disk: a disk from config/filesystems.php. "local" = storage/app/private,
-    // which is NOT kept across a Render redeploy (Supabase S3 later).
+    // which is NOT kept across a Render redeploy; on Render use "s3" (Supabase
+    // Storage, DEPLOY.md). php artisan uploads:check tests the disk.
     // max_mb: keep it at or below the Dockerfile's upload_max_filesize (25M),
     // or PHP drops bigger files before the app can answer 413.
     'uploads' => [

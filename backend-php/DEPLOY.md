@@ -120,9 +120,48 @@ Close that terminal afterwards, so the next command doesn't hit staging by accid
 
 ## Notes
 
-- Render's free disk is wiped on every restart: uploads vanish until Supabase
-  storage is set up (`AWS_*` variables, see `.env.example`).
+- Render's free disk is wiped on every restart, so uploads go to Supabase
+  Storage (next section).
 - The free service sleeps after 15 minutes without requests; the first one
   after that takes about a minute.
 - Logs: Render → **Logs**. Laravel writes to the log stream (`LOG_CHANNEL=stderr`).
 - Every push to `main` that touches `backend-php/` redeploys (Render's auto-deploy).
+
+## Uploads: Supabase Storage
+
+Exam papers and lecture materials are files. Render's disk is wiped on every
+redeploy, so on Render they go to Supabase Storage through its S3 endpoint.
+The database keeps only the file's path.
+
+1. **supabase.com**: sign in, then **New project** (the free plan is enough;
+   pick a region near Pakistan, e.g. Mumbai `ap-south-1`). An existing
+   project works too.
+2. **Storage → New bucket**: name `uploads`, **Public bucket OFF**. Downloads
+   go through the API, which checks the login; nobody gets a direct link.
+3. **Project Settings → Storage → S3 Connection**: note the **Endpoint**
+   (`https://<project-ref>.storage.supabase.co/storage/v1/s3`) and the
+   **Region**. Under **S3 Access Keys**, **New access key**: copy the
+   Access key ID and the Secret access key (the secret is shown only once).
+4. **Render → the PHP service → Environment**, add:
+
+   | Key | Value |
+   |---|---|
+   | `UPLOAD_DISK` | `s3` |
+   | `AWS_ACCESS_KEY_ID` | the access key ID |
+   | `AWS_SECRET_ACCESS_KEY` | the secret access key |
+   | `AWS_DEFAULT_REGION` | the region from step 3 |
+   | `AWS_BUCKET` | `uploads` |
+   | `AWS_ENDPOINT` | the endpoint from step 3 |
+   | `AWS_USE_PATH_STYLE_ENDPOINT` | `true` |
+
+   Save, rebuild and deploy.
+5. **Check it.** On your laptop, put the same values in `backend-php/.env` and
+   run `php artisan uploads:check`. It writes, reads and deletes a test file
+   and prints `Uploads work on this disk.`, or the storage service's own error
+   (wrong key, wrong endpoint, missing bucket). Then upload a paper on
+   staging, redeploy (**Manual Deploy**), and download it again: it is still
+   there.
+
+Files uploaded before the switch were on Render's disk and are already gone;
+their download answers `404 File is missing on the server`. Delete those rows
+and upload again.
