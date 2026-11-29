@@ -11,6 +11,8 @@ class RoomsCapacities extends Command
 
     protected $description = 'Set room capacities from a CSV (name,capacity)';
 
+    private const MAX_CAPACITY = 1000;
+
     public function handle(): int
     {
         $path = (string) $this->argument('file');
@@ -21,7 +23,8 @@ class RoomsCapacities extends Command
         }
 
         $handle = fopen($path, 'r');
-        $header = fgetcsv($handle) ?: [];
+        // escape '' = plain RFC 4180 CSV (PHP 8.4 deprecates relying on the default)
+        $header = fgetcsv($handle, null, ',', '"', '') ?: [];
         $header = array_map(fn ($h) => mb_strtolower(trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $h))), $header);
         $nameCol = array_search('name', $header, true);
         $capCol = array_search('capacity', $header, true);
@@ -45,7 +48,7 @@ class RoomsCapacities extends Command
         $bad = [];
         $line = 1;
 
-        while (($row = fgetcsv($handle)) !== false) {
+        while (($row = fgetcsv($handle, null, ',', '"', '')) !== false) {
             $line++;
             if ($row === [null] || $row === []) {
                 continue;
@@ -61,8 +64,9 @@ class RoomsCapacities extends Command
                 $skipped++;
                 continue;
             }
-            if (! preg_match('/^[1-9]\d*$/', $cap)) {
-                $bad[] = "line $line: '$name' has capacity '$cap' (must be a positive whole number)";
+            // 1..1000, the same range PUT /api/rooms/{id} accepts (UpdateRoomRequest)
+            if (! preg_match('/^[1-9]\d{0,3}$/', $cap) || (int) $cap > self::MAX_CAPACITY) {
+                $bad[] = "line $line: '$name' has capacity '$cap' (must be a whole number from 1 to ".self::MAX_CAPACITY.')';
                 continue;
             }
 
