@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\MaxBytes;
+use App\Rules\NoNulByte;
 use App\Rules\NotBlankInteger;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -18,6 +20,8 @@ class UpdateUserRequest extends FormRequest
             'role' => ['sometimes', 'required', 'string'],
             'teacher_id' => ['sometimes', 'nullable', new NotBlankInteger, 'integer'],
             'department_id' => ['sometimes', 'nullable', new NotBlankInteger, 'integer'],
+            // a new password for someone who can't use forgot-password (no email on the account)
+            'password' => ['sometimes', 'required', 'string', 'min:8', new MaxBytes, new NoNulByte],
         ];
     }
 }

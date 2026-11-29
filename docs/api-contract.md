@@ -43,15 +43,18 @@ The email decides the role; a `role` in the body is ignored. Emails are trimmed 
 - **Teacher:** `name@numl.edu.pk`. They log in with the full email. No approval step, but an admin links them to their teacher record (`PUT /api/admin/users/{id}`) before swaps and makeup classes work for them.
 - **Refused with 400:** an `@numls.edu.pk` or `@numlit.edu.pk` address that fits no student pattern, and any other domain. Nobody gets HOD or admin from signup.
 
-New formats are one line in `config/timetable.php` (`signup.student_patterns`). Codes are 6 digits, work for 10 minutes and only once, allow 5 tries, and are sent at most once a minute per email.
+New formats are one line in `config/timetable.php` (`signup.student_patterns`). Codes are 6 digits, work for 10 minutes and only once, and are sent at most once a minute per email. **5 wrong tries per email, kept across new codes for an hour** (a resend or a fresh signup does not reset them), so nobody can guess a code for someone else's email. On top of that, signup, verify, resend, forgot and reset share a limit of 60 requests a minute per address (`429` with `Retry-After`); `signup-options` is not limited.
+
+- **One account per email and per roll number.** The `409`s tell someone that an email or roll number is registered. That is on purpose: a student who already has an account needs to know to log in instead. Login and forgot-password never reveal it.
+- **No email on the account** (staff an admin created, roster students): forgot-password can't reach them, so it still answers `202` but sends nothing. An admin sets a new password with `PUT /api/admin/users/{id}` `{password}`.
 
 | Method | URL | Body | Success | Errors |
 | --- | --- | --- | --- | --- |
 | GET | `/api/auth/signup-options` | | `200 {departments: [{id, name, code}], sections: [{id, name, department_id}]}` | |
-| POST | `/api/auth/signup` | `{email, name, department_id, password}`; students also `section_id` and `roll_number` (`se-9244330`) | `202 {email, kind: "student"\|"staff", expires_in}`; a code is emailed, nothing is an account yet | `400` not a NUML email or an unknown student format, `409` the email has an account, `422` department, section or roll number, `429` within a minute of the last code, `503` the email couldn't be sent |
-| POST | `/api/auth/verify-email` | `{email, code}` | `200 {token, user}`, like login | `400` wrong code or the signup expired, `409` the email has an account, `429` too many tries |
+| POST | `/api/auth/signup` | `{email, name, department_id, password}`; students also `section_id` and `roll_number` (`se-9244330`) | `202 {email, kind: "student"\|"staff", expires_in}`; a code is emailed, nothing is an account yet | `400` not a NUML email or an unknown student format, `409` the email or the roll number has an account, `422` department, section or roll number, `429` within a minute of the last code, `503` the email couldn't be sent |
+| POST | `/api/auth/verify-email` | `{email, code}` | `200 {token, user}`, like login | `400` wrong code or the signup expired, `409` the email or roll number got an account meanwhile, `429` too many tries |
 | POST | `/api/auth/resend-code` | `{email}` | `202` | `400` no open signup, `429` within a minute |
-| POST | `/api/auth/forgot-password` | `{identifier}` (ID or email) | always `202 {detail}`, so it can't reveal which accounts exist | |
+| POST | `/api/auth/forgot-password` | `{identifier}` (ID or email) | always `202 {detail}`, so it can't reveal which accounts exist | `429` only from the per-address limit |
 | POST | `/api/auth/reset-password` | `{identifier, code, new_password}` | `200 {detail}`; every older token stops working | `400` wrong code or unknown account (same message), `429` too many tries |
 
 User object: `{id, name, role, identifier, department_id, section_id, teacher_id}`. `department_id`, `section_id` and `teacher_id` are `null` when they do not apply; `teacher_id` is the `Teacher` row linked to this account, used to load a teacher's own timetable.
@@ -114,7 +117,7 @@ Room object: `{id, name, capacity, building}`. `capacity` is `null` when unknown
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/admin/users` | admin | query: `role`, `department_id`, `unlinked=true` (teachers and HODs with no teacher record: the ones to link; admins never have one), `skip`, `limit` (`X-Total-Count`). Users by name: the user object plus `email`, `email_verified`, `is_active` |
-| PUT | `/api/admin/users/{id}` | admin | body: any of `{role, teacher_id, department_id}`; only the fields sent change. `role` is `teacher`, `hod` or `admin`; `teacher_id` links the account to a teacher record (`null` unlinks), which fills `teacher_id` in `/api/auth/me`. `400` your own role, a student account (they can't get a staff role or a teacher record), a HOD without a department, a student's department that doesn't match their section's, unknown department or teacher; `404` user missing; `409` that teacher record is linked to another account |
+| PUT | `/api/admin/users/{id}` | admin | body: any of `{role, teacher_id, department_id, password}`; only the fields sent change. `password` (8+ chars) is for accounts that can't use forgot-password; their older tokens stop working. `role` is `teacher`, `hod` or `admin`; `teacher_id` links the account to a teacher record (`null` unlinks), which fills `teacher_id` in `/api/auth/me`. `400` your own role, a student account (they can't get a staff role or a teacher record), a HOD without a department, a student's department that doesn't match their section's, unknown department or teacher; `404` user missing; `409` that teacher record is linked to another account |
 
 ## 7. Timetable (`timetable.py`)
 

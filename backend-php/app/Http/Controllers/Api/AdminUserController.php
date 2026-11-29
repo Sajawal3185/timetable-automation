@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\Section;
 use App\Models\Teacher;
 use App\Models\User;
+use App\Services\Security;
 use App\Support\Paging;
 use App\Support\Roles;
 use Illuminate\Database\Eloquent\Builder;
@@ -65,6 +66,8 @@ class AdminUserController extends Controller
      *                  in a section, only that section's department)
      *   teacher_id     link this account to a teacher record (one account per record),
      *                  or null to unlink; staff accounts only
+     *   password       a new password (8+ chars) for an account that can't reset its
+     *                  own (no email); every older token stops working
      */
     public function update(UpdateUserRequest $request, int $userId): AdminUserResource
     {
@@ -102,6 +105,12 @@ class AdminUserController extends Controller
             if ($user->role === Roles::HOD && $user->department_id === null) {
                 abort(400, 'department_id is required when role is hod');
             }
+            // Accounts without an email (admin-made staff, roster students) can't use
+            // forgot-password; the admin sets a new one and tells them. Old sessions end.
+            if (array_key_exists('password', $data)) {
+                $user->password_hash = Security::hashPassword($data['password']);
+                $user->token_version = (int) $user->token_version + 1;
+            }
             $user->save();
 
             if (array_key_exists('teacher_id', $data)) {
@@ -114,6 +123,9 @@ class AdminUserController extends Controller
         if ($user->role !== $oldRole) {   // audit trail, only after the change was saved
             Log::info('Role changed', ['user_id' => $user->id, 'from' => $oldRole, 'to' => $user->role,
                 'by' => $request->user()->id]);
+        }
+        if (array_key_exists('password', $data)) {   // never the password itself
+            Log::info('Password set by admin', ['user_id' => $user->id, 'by' => $request->user()->id]);
         }
 
         return new AdminUserResource($user->fresh('teacher'));

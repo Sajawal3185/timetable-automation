@@ -259,4 +259,24 @@ class AdminUsersApiTest extends TestCase
         $this->getJson('/api/sections')->assertUnauthorized();
         $this->getJson('/api/teachers')->assertUnauthorized();
     }
+
+    public function test_admin_sets_a_new_password_for_an_account_without_email(): void
+    {
+        Log::spy();
+        $student = User::factory()->role('student')->create(['identifier' => 'se-9244330', 'email' => null]);
+        $oldToken = $this->tokenFor($student);
+
+        $this->asUser($this->admin);
+        $this->putJson("/api/admin/users/{$student->id}", ['password' => 'short'])->assertStatus(422);
+        $this->putJson("/api/admin/users/{$student->id}", ['password' => 'new-password-1'])->assertOk()
+            ->assertJsonMissingPath('password')->assertJsonMissingPath('password_hash');
+
+        $this->postJson('/api/auth/login', ['identifier' => 'se-9244330', 'password' => 'new-password-1'])->assertOk();
+        $this->withToken($oldToken)->getJson('/api/auth/me')->assertUnauthorized();   // old sessions end
+        Log::shouldHaveReceived('info')->withArgs(fn ($msg, $ctx = []) => $msg === 'Password set by admin'
+            && $ctx === ['user_id' => $student->id, 'by' => $this->admin->id])->once();
+
+        $this->asRole('hod', ['department_id' => $this->se->id]);
+        $this->putJson("/api/admin/users/{$student->id}", ['password' => 'new-password-2'])->assertForbidden();
+    }
 }

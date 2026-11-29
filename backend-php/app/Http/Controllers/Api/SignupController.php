@@ -42,7 +42,9 @@ class SignupController extends Controller
 
     private const ALREADY_REGISTERED = 'This email already has an account. Log in instead.';
 
-    private const SIGNUP_EXPIRED = 'This signup has expired. Start again.';
+    private const ROLL_TAKEN = 'This roll number already has an account. Log in instead, or ask your department admin if it is not yours.';
+
+    private const SIGNUP_EXPIRED ='This signup has expired. Start again.';
 
     private const CANT_SEND = "We couldn't send the email right now. Try again in a minute.";
 
@@ -95,6 +97,9 @@ class SignupController extends Controller
         if ($this->emailTaken($email, $pending['identifier'])) {
             abort(409, self::ALREADY_REGISTERED);
         }
+        if (isset($pending['roll_number']) && $this->rollTaken($pending['roll_number'])) {
+            abort(409, self::ROLL_TAKEN);
+        }
         // Signup sends an email too, so it shares resend-code's one-a-minute
         // limit; otherwise anyone could flood someone's inbox through here.
         if (EmailCodes::sentRecently($email, 'signup')) {
@@ -128,6 +133,9 @@ class SignupController extends Controller
         $code = EmailCodes::check($email, 'signup', $data['code']);   // outside the transaction: see EmailCodes::check
         if ($this->emailTaken($email, $pending->identifier)) {
             abort(409, self::ALREADY_REGISTERED);
+        }
+        if ($pending->roll_number !== null && $this->rollTaken($pending->roll_number)) {   // taken since signup
+            abort(409, self::ROLL_TAKEN);
         }
 
         try {
@@ -258,6 +266,15 @@ class SignupController extends Controller
     private function emailTaken(string $email, string $identifier): bool
     {
         return User::where('email', $email)->orWhere('identifier', $identifier)->orWhere('identifier', $email)->exists();
+    }
+
+    /**
+     * One account per roll number. A roster student's identifier IS their roll
+     * number (se-9244330), so both columns are checked.
+     */
+    private function rollTaken(string $roll): bool
+    {
+        return User::where('roll_number', $roll)->orWhere('identifier', $roll)->exists();
     }
 
     /** The unfinished signup for this email, or null if there is none or it expired. */

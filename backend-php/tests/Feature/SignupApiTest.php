@@ -252,6 +252,63 @@ class SignupApiTest extends TestCase
         $this->verify(self::STAFF, $good)->assertStatus(429)->assertExactJson(['detail' => 'Too many attempts. Try again later.']);
     }
 
+    public function test_wrong_tries_carry_over_to_a_new_code_for_an_hour(): void
+    {
+        $this->postJson('/api/auth/signup', $this->staffBody());
+        $bad = fn () => $this->lastCode(self::STAFF) !== '000000' ? '000000' : '111111';
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->verify(self::STAFF, $bad())->assertStatus(400);
+        }
+        // a new code (resend, or starting the signup again) does not give 5 fresh tries
+        $this->makeOlder(EmailCode::class, 61, self::STAFF);
+        $this->postJson('/api/auth/resend-code', ['email' => self::STAFF])->assertStatus(202);
+        $this->verify(self::STAFF, $bad())->assertStatus(400);
+        $this->verify(self::STAFF, $bad())->assertStatus(429);
+
+        $this->makeOlder(EmailCode::class, 61, self::STAFF);
+        $this->makeOlder(PendingSignup::class, 61, self::STAFF);
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
+        $this->verify(self::STAFF)->assertStatus(429);   // even the right code: locked
+
+        // an hour after the last code, the next code starts again from 0 tries
+        $this->makeOlder(EmailCode::class, 61 * 60, self::STAFF);
+        $this->makeOlder(PendingSignup::class, 61, self::STAFF);
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
+        $this->verify(self::STAFF)->assertOk();
+    }
+
+    public function test_a_roll_number_with_an_account_gets_409(): void
+    {
+        $taken = 'This roll number already has an account. Log in instead, or ask your department admin if it is not yours.';
+        $owner = User::factory()->role('student')->create(['roll_number' => 'se-9244330']);
+        $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(409)->assertExactJson(['detail' => $taken]);
+
+        // a roster student's identifier is their roll number
+        $owner->forceFill(['roll_number' => null, 'identifier' => 'se-9244330'])->save();
+        $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(409);
+        $this->assertSame([], $this->outbox);
+    }
+
+    public function test_a_roll_number_taken_between_signup_and_code_gets_409(): void
+    {
+        $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(202);
+        User::factory()->role('student')->create(['roll_number' => 'se-9244330']);
+
+        $this->verify(self::STUDENT)->assertStatus(409);
+        $this->assertSame(0, User::where('email', self::STUDENT)->count());
+    }
+
+    public function test_one_address_is_limited_across_the_code_endpoints(): void
+    {
+        for ($i = 0; $i < 60; $i++) {
+            $this->postJson('/api/auth/forgot-password', ['identifier' => "someone$i"])->assertStatus(202);
+        }
+        $this->postJson('/api/auth/reset-password', ['identifier' => 'x', 'code' => '123456', 'new_password' => self::PASSWORD])
+            ->assertStatus(429);
+        $this->getJson('/api/auth/signup-options')->assertOk();   // the dropdowns are not limited
+    }
+
     public function test_expired_code_is_refused(): void
     {
         $this->postJson('/api/auth/signup', $this->staffBody());

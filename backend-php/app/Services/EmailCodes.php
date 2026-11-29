@@ -9,8 +9,8 @@ use Illuminate\Support\Carbon;
 /**
  * 6-digit email codes for signup and forgot password (#93's services/email_codes.py).
  *
- * 6 digits, valid 10 minutes, single use, 5 wrong tries, at most one new code a
- * minute per (email, purpose). Only an HMAC of the code is stored, keyed with
+ * 6 digits, valid 10 minutes, single use, 5 wrong tries (kept across new codes
+ * for an hour), at most one new code a minute per (email, purpose). Only an HMAC of the code is stored, keyed with
  * the JWT secret, so someone reading the database still can't use a code.
  */
 final class EmailCodes
@@ -22,6 +22,9 @@ final class EmailCodes
     public const MAX_ATTEMPTS = 5;
 
     public const RESEND_SECONDS = 60;
+
+    /** Wrong tries are remembered across new codes for this long (see issue()). */
+    public const ATTEMPT_WINDOW_MINUTES = 60;
 
     public const WRONG_CODE = 'The code is wrong or has expired. Ask for a new one.';
 
@@ -39,17 +42,25 @@ final class EmailCodes
 
     /**
      * Creates (or replaces) the code for this email and purpose and returns it;
-     * the caller emails it. Replacing resets the attempt count: old guesses were
-     * against a different number. Call it inside the caller's transaction.
+     * the caller emails it. Call it inside the caller's transaction.
+     *
+     * Wrong tries carry over to the new code while the last code is less than
+     * ATTEMPT_WINDOW_MINUTES old. Otherwise asking for a new code (or starting the
+     * signup again) would hand out 5 fresh guesses a minute, enough to work through
+     * the million codes for someone else's email (review of #86). After 5 wrong
+     * tries the email waits an hour from its last code.
      */
     public static function issue(string $email, string $purpose): string
     {
         $code = str_pad((string) random_int(0, 10 ** self::CODE_LENGTH - 1), self::CODE_LENGTH, '0', STR_PAD_LEFT);
         $now = self::now();
+        $old = self::row($email, $purpose);
+        $attempts = $old !== null && $old->sent_at->gt($now->copy()->subMinutes(self::ATTEMPT_WINDOW_MINUTES))
+            ? (int) $old->attempts : 0;
         EmailCode::updateOrCreate(['email' => $email, 'purpose' => $purpose], [
             'code_hash' => self::hash($email, $purpose, $code),
             'expires_at' => $now->copy()->addMinutes(self::CODE_MINUTES),
-            'attempts' => 0,
+            'attempts' => $attempts,
             'sent_at' => $now,
         ]);
 
