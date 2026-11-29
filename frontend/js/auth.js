@@ -22,7 +22,7 @@ if (loginForm) {
     msg.className = "msg";
 
     if (!identifier || !password) {
-      msg.textContent = "Enter your roll number and password";
+      msg.textContent = "Enter your NUML email or ID and your password";
       msg.className = "msg error";
       return;
     }
@@ -42,8 +42,8 @@ NUML.setToken(data.token);
       NUML.clearToken();
       msg.textContent =
         err.status === 401
-          ? "Invalid roll number or password"
-          : "Something went wrong. Try again.";
+          ? "Wrong email/ID or password"
+          : err.status === 429 ? "Too many attempts. Try again in a minute." : "Something went wrong. Try again.";
       msg.className = "msg error";
     }
   });

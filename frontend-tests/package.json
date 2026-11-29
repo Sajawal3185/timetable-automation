@@ -1,0 +1,14 @@
+{
+  "name": "frontend-tests",
+  "private": true,
+  "description": "Runs the real frontend pages in jsdom against a local PHP backend (see README.md)",
+  "type": "module",
+  "scripts": {
+    "test": "node archive.mjs && node signup.mjs",
+    "archive": "node archive.mjs",
+    "signup": "node signup.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
+  }
+}

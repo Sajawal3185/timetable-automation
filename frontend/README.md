@@ -17,17 +17,37 @@ mock login hashes passwords with `crypto.subtle`, which browsers only allow on
 |---|---|---|
 | Pages | `html/*.html` | `html/timetable/*.html` |
 | Scripts | `js/common.js` + page scripts | `js/timetable/*.js` (never loads `common.js`) |
-| Login | email (demo only) | roll number / staff ID (`identifier`) + password |
-| Browser storage | `numlUser` | `ttAuthToken` (the JWT only, no profile) |
+| Login | NUML email or ID (`identifier`) + password | NUML email or ID (`identifier`) + password |
+| Browser storage | `numlToken` + `numlUser` | `ttAuthToken` (the JWT only, no profile) |
 
 The landing page (`index.html`) and the Archive dashboard each have one link to
 `html/timetable/timetable-login.html`.
+
+### Signup and forgot password (shared by both)
+
+`html/timetable/signup.html` and `html/timetable/forgot-password.html` serve both
+sides; one account works for both. The Archive's login page links to them with
+`?from=archive`, which only changes where "Back to login" goes and where you land
+after signup (signup logs you in on **both** sides). The old
+`html/forgot-password.html` forwards to the shared page.
+
+- The email decides the account (backend `config/timetable.php` "signup"):
+  `numl-f24-26789@numls.edu.pk` and `numl-isb-f25-23367@numlit.edu.pk` are
+  students, `name@numl.edu.pk` is a teacher. The page only picks the form; the
+  backend decides the role.
+- A 6-digit code is emailed (10 minutes, one use). Both pages need the real
+  backend: in mock mode they say so and keep their forms closed.
+- An account with no email (made by an admin, the demo accounts) gets no reset
+  code; the page tells the person to ask their department admin, who can set a
+  new password (`PUT /api/admin/users/{id}` `{password}`, backend #128).
+- Browser tests for these pages and the archive pages: `frontend-tests/` (outside
+  `frontend/`, so Netlify doesn't publish them).
 
 ## Timetable pages and who may open them
 
 | Page | student | teacher | hod | admin |
 |---|:-:|:-:|:-:|:-:|
-| `timetable-login.html` | public | public | public | public |
+| `timetable-login.html`, `signup.html`, `forgot-password.html` | public | public | public | public |
 | `timetable.html` (week, Mon to Sun) | start | start | yes | no |
 | `swaps.html` (request a swap) | no | yes | no (API is teacher-only) | no |
 | `swap-approvals.html` (approve/reject) | no | no | start | yes |
