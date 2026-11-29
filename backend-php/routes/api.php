@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\EventController;
 use App\Http\Controllers\Api\ExamPaperController;
+use App\Http\Controllers\Api\GpaController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\LectureMaterialController;
 use App\Http\Controllers\Api\MakeupController;
@@ -25,6 +26,16 @@ use App\Http\Controllers\Api\SwapController;
 use App\Http\Controllers\Api\TimetableController;
 use App\Support\Roles;
 use Illuminate\Support\Facades\Route;
+
+// --- GPA / CGPA (routers/gpa.py): any logged-in user, own records only ---------
+Route::middleware(['jwt'])->prefix('gpa')->group(function () {
+    Route::get('grade-scale', [GpaController::class, 'gradeScale']);
+    Route::post('calculate', [GpaController::class, 'calculate']);
+    Route::get('records', [GpaController::class, 'records']);
+    Route::post('records', [GpaController::class, 'addRecord']);
+    Route::delete('records/{recordId}', [GpaController::class, 'deleteRecord'])->whereNumber('recordId');
+    Route::get('summary', [GpaController::class, 'summary']);
+});
 
 // --- admin: the users screen (new in PHP, not in FastAPI) ---------------------
 Route::prefix('admin')->controller(AdminUserController::class)->middleware('role:'.Roles::ADMIN)->group(function () {
