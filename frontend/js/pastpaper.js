@@ -22,7 +22,6 @@ const PAPER_TYPES = [
   { value: "other", label: "Other" }
 ];
 const typeLabel = value => (PAPER_TYPES.find(t => t.value === value) || { label: value }).label;
-const ALLOWED = /\.(pdf|png|jpe?g|docx?)$/i;   // FileStorage::PAPER_EXTENSIONS
 const SEMESTERS = ["Fall", "Spring", "Summer"];
 
 let catalog = null;
@@ -152,10 +151,13 @@ function setupUpload() {
   const form = $("uploadForm");
   const message = $("uMsg");
   const me = NUML.getUser();
-  const staff = me && me.role !== "student";
-  $("uploadNote").textContent = staff
-    ? "Your upload is published right away."
-    : "An HOD or admin checks every student upload before it appears for everyone. You can follow it under \"My uploads\".";
+  const types = NUML.fileTypes("papers", me);   // students: no old .doc (backend rule)
+  $("uFile").accept = types.accept;
+  // A teacher's paper is always filed under their own name (backend rule), so no field for them.
+  $("uInstructorLabel").hidden = Boolean(me && me.role === "teacher");
+  $("uploadNote").textContent = NUML.isReviewed(me)
+    ? "An HOD or admin checks every student upload before it appears for everyone. You can follow it under \"My uploads\"."
+    : "Your upload is published right away.";
 
   resetUploadForm();
   $("uDept").addEventListener("change", () => {
@@ -196,8 +198,8 @@ function setupUpload() {
       return;
     }
     for (const file of files) {
-      if (!ALLOWED.test(file.name)) {
-        message.textContent = `${file.name}: only PDF, JPG, PNG, DOC and DOCX files are allowed.`;
+      if (!types.ok(file.name)) {
+        message.textContent = `${file.name}: only ${types.label} files are allowed.`;
         return;
       }
       if (file.size > MAX_MB * 1024 * 1024) {

@@ -3,7 +3,7 @@
    Needs common.js, api.js, archive.js first.
 
    GET  /api/exam-papers?status=pending and /api/lecture-materials?status=pending
-   POST .../{id}/approve   or   .../{id}/reject {note}
+   POST .../{id}/approve {instructor_name?}   or   .../{id}/reject {note?}
    One reviewer decides: an admin, or the HOD of the course's department (an HOD
    only sees their own department's uploads). The uploader is notified.
    ========================================================================== */
@@ -50,8 +50,20 @@
     const meta = document.createElement("p");
     meta.textContent = describe(kind, row);
     const when = document.createElement("p");
-    when.textContent = "Uploaded " + new Date(row.created_at).toLocaleString() +
-      " · " + row.original_filename + (row.file_size ? " (" + NUML.fileSize(row.file_size) + ")" : "");
+    const uploaded = NUML.when(row.created_at);
+    when.textContent = [uploaded ? "Uploaded " + uploaded : "", row.original_filename +
+      (row.file_size ? " (" + NUML.fileSize(row.file_size) + ")" : "")].filter(Boolean).join(" · ");
+
+    // A student types the instructor's name: the reviewer may correct it before approving.
+    const instructorLabel = document.createElement("label");
+    instructorLabel.className = "review-instructor";
+    instructorLabel.textContent = "Instructor (fix it if the uploader got it wrong) ";
+    const instructor = document.createElement("input");
+    instructor.type = "text";
+    instructor.maxLength = 100;
+    instructor.value = row.instructor_name || "";
+    instructor.placeholder = "e.g. Dr. Ahmed Raza";
+    instructorLabel.append(instructor);
 
     const download = path + "/" + row.id + "/download";
     const view = document.createElement("button");
@@ -81,12 +93,17 @@
     async function decide(action) {
       approve.disabled = reject.disabled = true;
       try {
-        const body = action === "reject" ? { note: note.value.trim() } : undefined;
+        // The note is optional (the backend takes none); the name is sent only when it was changed.
+        const name = instructor.value.trim();
+        const body = action === "reject"
+          ? { note: note.value.trim() }
+          : (name && name !== (row.instructor_name || "") ? { instructor_name: name } : undefined);
         await NUML.api(path + "/" + row.id + "/" + action, { method: "POST", body });
         el.classList.add("decided");
         result.className = "form-msg ok";
         result.textContent = action === "approve" ? "Approved: it is public now." : "Rejected: the uploader was told.";
         actions.remove();
+        instructorLabel.remove();
         refreshEmpty();
       } catch (err) {
         result.className = "form-msg error";
@@ -100,7 +117,7 @@
     const actions = document.createElement("div");
     actions.className = "actions review-actions";
     actions.append(view, approve, note, reject);
-    el.append(tag, title, course, meta, when, actions, result);
+    el.append(tag, title, course, meta, when, instructorLabel, actions, result);
     return el;
   }
 

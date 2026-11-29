@@ -11,7 +11,6 @@ const $ = id => document.getElementById(id);
 const thisYear = new Date().getFullYear();
 const FIRST_YEAR = 2018;
 const MAX_MB = 20;
-const ALLOWED = /\.(pdf|pptx?|docx?)$/i;   // part of FileStorage::MATERIAL_EXTENSIONS
 
 let catalog = null;
 let loaded = [];   // approved lectures of the chosen subject
@@ -183,11 +182,13 @@ function setupUpload() {
   const message = $("uMsg");
   const me = NUML.getUser();
   const role = me ? me.role : "student";
+  const types = NUML.fileTypes("lectures", me);   // students: no old .doc/.ppt (backend rule)
+  $("uFile").accept = types.accept;
 
   // A teacher's upload is always filed under their own name (backend rule).
   $("uInstructorLabel").hidden = role === "teacher";
   $("uInstructor").required = role === "student";
-  $("uploadNote").textContent = role === "student"
+  $("uploadNote").textContent = NUML.isReviewed(me)
     ? "An HOD or admin checks every student upload before it appears for everyone. You can follow it under \"My uploads\"."
     : "Your upload is published right away.";
 
@@ -222,8 +223,8 @@ function setupUpload() {
       message.textContent = "Please fill in all fields.";
       return;
     }
-    if (!ALLOWED.test(file.name)) {
-      message.textContent = "Only PDF, PPT, PPTX, DOC and DOCX files are allowed.";
+    if (!types.ok(file.name)) {
+      message.textContent = `Only ${types.label} files are allowed.`;
       return;
     }
     if (file.size > MAX_MB * 1024 * 1024) {

@@ -1311,11 +1311,6 @@ body.dash-page {
   border-radius: 20px;
 }
 
-/* Review uploads: not linked yet (its page is not merged), so no hover */
-.dash-page .soon { cursor: default; }
-.dash-page .dash-side a.soon:hover,
-.dash-page .dash-links .nl.soon:hover { color: white; background: none; }
-
 
 /* ----- Top links only where the whole bar fits on one line (measured with
    the inner-page names); below that the side menu is the menu. The admin bar
@@ -1830,3 +1825,19 @@ body.tt-page {
   font: inherit;
 }
 .review-card.decided { opacity: 0.6; }
+.review-instructor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 0.9rem;
+}
+.review-instructor input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+}

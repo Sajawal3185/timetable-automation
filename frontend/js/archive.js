@@ -48,13 +48,19 @@
 
   /* mode "view": open in a new tab (PDFs and images show there); "download": save it. */
   NUML.openFile = async function (path, filename, mode) {
+    const token = NUML.getToken();
+    if (!token) {   // logged out in another tab: nothing to fetch with
+      window.location.href = "login.html";
+      return;
+    }
     // Open the tab now, inside the click, or the browser blocks it as a popup.
     const tab = mode === "view" ? window.open("", "_blank") : null;
     try {
       const res = await fetch(NUML.API_BASE + path, {
-        headers: { Authorization: "Bearer " + NUML.getToken() }
+        headers: { Authorization: "Bearer " + token }
       });
       if (res.status === 401) {
+        if (tab) tab.close();   // no empty tab left behind
         NUML.clearToken();
         window.location.href = "login.html";
         return;
@@ -112,6 +118,34 @@
     tag.className = "status-tag status-" + s;
     tag.textContent = STATUS_TEXT[s] || s;
     return tag;
+  };
+
+  /* Whose uploads wait for review (backend UploadReview::initialStatus): students,
+     and teachers whose account is not linked to a teacher record yet. */
+  NUML.isReviewed = function (user) {
+    if (!user) return true;
+    return user.role === "student" || (user.role === "teacher" && !user.teacher_id);
+  };
+
+  /* File types per kind, the backend's lists. A reviewed uploader gets the safe
+     subset (UploadReview::REVIEWED_EXTENSIONS): no old .doc/.ppt, .zip or .txt. */
+  const FILE_TYPES = {
+    papers: { staff: [".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"], reviewed: [".pdf", ".jpg", ".jpeg", ".png", ".docx"] },
+    lectures: { staff: [".pdf", ".ppt", ".pptx", ".doc", ".docx"], reviewed: [".pdf", ".pptx", ".docx"] }
+  };
+  NUML.fileTypes = function (kind, user) {
+    const list = FILE_TYPES[kind][NUML.isReviewed(user) ? "reviewed" : "staff"];
+    return {
+      accept: list.join(","),
+      ok: (name) => list.some((ext) => String(name).toLowerCase().endsWith(ext)),
+      label: list.map((ext) => ext.slice(1).toUpperCase()).join(", ")
+    };
+  };
+
+  /* "29/11/2026, 14:05" in the reader's locale, or "" for a missing or broken date. */
+  NUML.when = function (value) {
+    const d = new Date(value);
+    return value && !isNaN(d) ? d.toLocaleString() : "";
   };
 
   NUML.fileSize = function (bytes) {
