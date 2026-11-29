@@ -91,7 +91,7 @@ Every call only sees the logged-in user's own notifications.
 | PATCH | `/api/notifications/{id}/read` | any user | `404` if missing or not yours |
 | POST | `/api/notifications/read-all` | any user | `{updated}` |
 
-Notification object: `{id, type (schedule_changed/swap_requested/swap_approved/swap_rejected/makeup_added), message, related_id, is_read, created_at}`.
+Notification object: `{id, type (schedule_changed/swap_requested/swap_approved/swap_rejected/makeup_added; PHP also upload_pending/upload_approved/upload_rejected), message, related_id, is_read, created_at}`.
 
 ## 6. Rooms and reference data (`rooms.py`)
 
@@ -148,15 +148,24 @@ PDF (PHP backend): each page is one sheet. It must be a PDF saved from Excel or 
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| POST | `/api/exam-papers` | teacher, hod, admin | multipart: `course_id`, `title`, `term`, `exam_type` (`quiz/midterm/final/sessional/other`), `year?`, `instructor_name?` (see the rule below), `file` (pdf/png/jpg/doc/docx, max 20 MB) |
-| GET | `/api/exam-papers` | any user | query: `course_id`, `term`, `exam_type`, `year`, `q`, `skip`, `limit` |
+| POST | `/api/exam-papers` | any user *(PHP: students too, see below)* | multipart: `course_id`, `title`, `term`, `exam_type` (`quiz/midterm/final/sessional/other`), `year?`, `instructor_name?` (see the rule below), `file` (pdf/png/jpg/doc/docx, max 20 MB) |
+| GET | `/api/exam-papers` | any user | query: `course_id`, `term`, `exam_type`, `year`, `q`, `skip`, `limit`; *(PHP)* `mine=true`, `status` (see below). Approved papers only by default |
 | GET | `/api/exam-papers/{id}` | any user | |
 | GET | `/api/exam-papers/{id}/download` | any user | returns the file as an attachment |
-| DELETE | `/api/exam-papers/{id}` | uploader, hod, admin | 204 |
+| DELETE | `/api/exam-papers/{id}` | uploader, hod, admin | 204. *(PHP)* A pending or rejected paper is a `404` for anyone who can't see it (section 8) |
+| POST | `/api/exam-papers/{id}/approve` | hod of the course's department, admin *(PHP)* | optional body `{instructor_name?}` (max 100) to correct the name a student typed. Makes a pending or rejected paper public. `404` first, then `422`; `403` another department's HOD, `409` already approved |
+| POST | `/api/exam-papers/{id}/reject` | hod of the course's department, admin *(PHP)* | body `{note?}` (max 300). `409` not pending: an approved paper can't be un-published with a reason, only deleted (on purpose: once public, people may have it already) |
 
-Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, original_filename, file_size, uploaded_by, created_at}`.
+Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, original_filename, file_size, uploaded_by, created_at}`; *(PHP)* plus `status` (`pending/approved/rejected`), `review_note`, `reviewed_at`.
 
-**`instructor_name` rule** (exam papers and lecture materials): a teacher's upload is always filed under the teacher's own name, so a teacher cannot put files under a colleague's name. An HOD or admin may name another instructor; a blank or missing name falls back to the uploader's name.
+**`instructor_name` rule** (exam papers and lecture materials): a teacher's upload is always filed under the teacher's own name, so a teacher cannot put files under a colleague's name. An HOD or admin may name another instructor; a blank or missing name falls back to the uploader's name. *(PHP)* A student is never the instructor: the name they give is used, or none (lecture materials then answer `422`, because lectures are listed by instructor).
+
+**Student uploads and review** *(PHP backend only; exam papers and lecture materials)*:
+- Anyone logged in may upload. A **student's** upload, and a teacher's whose account is not linked to a teacher record yet, starts as `status: "pending"`. Other staff uploads are `approved` at once. Rows from before this feature are `approved`.
+- **One reviewer decides:** an admin, or the HOD of the course's department. `approve` makes it public; `reject` keeps it hidden with an optional `note`. The uploader gets a notification (`upload_approved` / `upload_rejected`, the note included). The reviewers get `upload_pending` when something is waiting (if that fails, the upload still succeeds and the error is logged). Two reviewers deciding at once: the second gets `409`.
+- **Who sees what:** lists and `by-course` show approved rows only. `?mine=true` lists your own uploads in every status (add `status=` to narrow it). `?status=pending` (or `rejected`) is the review queue, for HODs (their department's courses only) and admins; anyone else gets `403`. A pending or rejected item is a `404` for anyone except its uploader and its reviewers.
+- **Upload limit:** 30 uploads an hour for whoever is reviewed (students, unlinked teachers), 200 for other staff (`429` with `Retry-After`).
+- **File types for reviewed uploaders:** `.pdf .png .jpg .jpeg .docx` for papers, plus `.pptx` for lectures. Old `.doc` / `.ppt` (can carry macros), `.zip` and `.txt` are staff-only, since a reviewer has to download every file.
 
 **Upload checks** (exam papers and lecture materials): the extension must be allowed (`400 File type .xyz not allowed`), the file must not be empty (`400 Uploaded file is empty`) or over the size limit (`413`), and the file's real content must match its extension, so a text file renamed `.pdf` is refused with `400 File content does not look like a real .pdf file`. A `.txt` file is accepted if it has no NUL bytes, or if it starts with a UTF-16 BOM. Downloads are always sent as attachments, never shown in the page.
 
@@ -164,12 +173,14 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| POST | `/api/lecture-materials` | teacher, hod, admin | multipart: `course_id`, `title`, `material_type` (`notes/slides/assignment/other`), `instructor_name?` (see the rule below), `term?`, `description?`, `file` (pdf/ppt/pptx/doc/docx/txt/zip/png/jpg) |
-| GET | `/api/lecture-materials` | any user | query: `course_id`, `instructor_name`, `material_type`, `term`, `q`, `skip`, `limit` |
+| POST | `/api/lecture-materials` | any user *(PHP: students too, see section 8)* | multipart: `course_id`, `title`, `material_type` (`notes/slides/assignment/other`), `instructor_name?` (see the rule below), `term?`, `description?`, `file` (pdf/ppt/pptx/doc/docx/txt/zip/png/jpg) |
+| GET | `/api/lecture-materials` | any user | query: `course_id`, `instructor_name`, `material_type`, `term`, `q`, `skip`, `limit`; *(PHP)* `mine=true`, `status` (section 8). Approved materials only by default |
 | GET | `/api/lecture-materials/by-course/{course_id}` | any user | `{course_id, course_code, course_title, instructors: [{instructor_name, materials: [...]}]}` |
 | GET | `/api/lecture-materials/{id}` | any user | |
 | GET | `/api/lecture-materials/{id}/download` | any user | returns the file as an attachment |
-| DELETE | `/api/lecture-materials/{id}` | uploader, hod, admin | 204 |
+| DELETE | `/api/lecture-materials/{id}` | uploader, hod, admin | 204. *(PHP)* `404` for a hidden one, as for exam papers |
+| POST | `/api/lecture-materials/{id}/approve` | hod of the course's department, admin *(PHP)* | as for exam papers |
+| POST | `/api/lecture-materials/{id}/reject` | hod of the course's department, admin *(PHP)* | body `{note?}`, as for exam papers |
 
 ## 10. GPA / CGPA (`gpa.py`)
 

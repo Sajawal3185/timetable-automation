@@ -9,6 +9,7 @@ use App\Models\Course;
 use App\Models\ExamPaper;
 use App\Services\ArchiveAccess;
 use App\Services\FileStorage;
+use App\Services\UploadReview;
 use App\Support\InstructorName;
 use App\Support\Paging;
 use App\Support\Text;
@@ -38,7 +39,8 @@ class ExamPaperController extends Controller
 
         $user = $request->user();
         $instructor = InstructorName::resolve($data['instructor_name'] ?? null, $user);
-        $saved = FileStorage::save($request->file('file'), self::FOLDER, FileStorage::PAPER_EXTENSIONS);
+        $status = UploadReview::initialStatus($user);   // a student's upload waits for review
+        $saved = FileStorage::save($request->file('file'), self::FOLDER, UploadReview::allowedExtensions(FileStorage::PAPER_EXTENSIONS, $status));
 
         try {
             $paper = ExamPaper::create([
@@ -53,13 +55,35 @@ class ExamPaperController extends Controller
                 'content_type' => $saved->contentType,
                 'file_size' => $saved->size,
                 'uploaded_by' => $user->id,
+                'status' => $status,
             ]);
         } catch (Throwable $e) {
             FileStorage::delete($saved->relativePath);   // do not leave an orphan file behind
             throw $e;
         }
+        if ($status === ExamPaper::PENDING) {
+            UploadReview::notifyReviewers($paper, $user, 'exam paper');
+        }
 
         return (new ExamPaperResource($paper->refresh()))->response()->setStatusCode(201);
+    }
+
+    /** HOD of the course's department or an admin: make a pending (or rejected) paper public. */
+    public function approve(Request $request, int $paperId): ExamPaperResource
+    {
+        $paper = $this->find($paperId);   // 404 before 422
+        $data = $request->validate(['instructor_name' => ['nullable', 'string', 'max:100']]);   // a reviewer may correct it
+
+        return new ExamPaperResource(UploadReview::decide($paper, $request->user(), true, null, 'exam paper', $data['instructor_name'] ?? null));
+    }
+
+    /** HOD of the course's department or an admin: refuse a pending paper, with an optional note. */
+    public function reject(Request $request, int $paperId): ExamPaperResource
+    {
+        $paper = $this->find($paperId);   // 404 before 422
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:'.UploadReview::NOTE_MAX]]);
+
+        return new ExamPaperResource(UploadReview::decide($paper, $request->user(), false, $data['note'] ?? null, 'exam paper'));
     }
 
     /** Newest year first, then newest upload. q searches title, instructor and course code/title. */
@@ -73,7 +97,8 @@ class ExamPaperController extends Controller
             'q' => ['nullable', 'string'],
         ]);
 
-        $query = ExamPaper::query();
+        // approved only, unless ?mine=true or a reviewer's ?status= (UploadReview)
+        $query = UploadReview::scopeList(ExamPaper::query(), $request);
         if (! empty($q['course_id'])) {   // 0 means "no filter", as in Python
             $query->where('exam_papers.course_id', $q['course_id']);
         }
@@ -101,21 +126,21 @@ class ExamPaperController extends Controller
         return Paging::response(ExamPaperResource::collection($papers), $total);
     }
 
-    public function show(int $paperId): ExamPaperResource
+    public function show(Request $request, int $paperId): ExamPaperResource
     {
-        return new ExamPaperResource($this->find($paperId));
+        return new ExamPaperResource($this->findVisible($request, $paperId));
     }
 
-    public function download(int $paperId): StreamedResponse
+    public function download(Request $request, int $paperId): StreamedResponse
     {
-        $paper = $this->find($paperId);
+        $paper = $this->findVisible($request, $paperId);
 
         return FileStorage::download($paper->file_path, $paper->original_filename);
     }
 
     public function destroy(Request $request, int $paperId): Response
     {
-        $paper = $this->find($paperId);
+        $paper = $this->findVisible($request, $paperId);   // hidden rows are a 404 here too
         if (! ArchiveAccess::canDelete($request->user(), $paper->uploaded_by)) {
             abort(403, 'Only the uploader or an admin/HOD can delete this paper');
         }
@@ -129,5 +154,11 @@ class ExamPaperController extends Controller
     private function find(int $paperId): ExamPaper
     {
         return ExamPaper::find($paperId) ?? abort(404, 'Exam paper not found');
+    }
+
+    /** A pending or rejected one is a 404 to anyone but its uploader and reviewers (UploadReview). */
+    private function findVisible(Request $request, int $paperId): ExamPaper
+    {
+        return UploadReview::findVisible(ExamPaper::class, $paperId, $request->user(), 'Exam paper not found');
     }
 }

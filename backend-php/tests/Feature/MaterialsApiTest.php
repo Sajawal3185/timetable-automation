@@ -120,8 +120,11 @@ class MaterialsApiTest extends TestCase
 
     public function test_material_permissions_download_delete(): void
     {
-        $this->upload('student')->assertForbidden();
-        $materialId = $this->upload('teacher')->json('id');
+        // Students may upload (new in PHP), but must say whose lecture it is; it then waits for review.
+        $this->upload('student')->assertStatus(422)
+            ->assertExactJson(['detail' => 'instructor_name is required: whose lecture is this?']);
+        $this->upload('student', ['instructor_name' => 'Dr. Teacher'])->assertCreated()->assertJsonPath('status', 'pending');
+        $materialId = $this->upload('teacher')->assertJsonPath('status', 'approved')->json('id');
 
         $this->actAs('student');
         $this->assertSame(Files::pdf(), $this->get("/api/lecture-materials/$materialId/download")->streamedContent());
