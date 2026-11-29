@@ -1,45 +1,519 @@
 {
   "info": {
-    "name": "Timetable Automation - portal endpoints (rooms, timetable, exams, materials, GPA, software, events)",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Set base_url (default http://127.0.0.1:8000) and token (JWT from POST /api/auth/login) as collection/environment variables. Never save a real token in this file."
+    "name": "Timetable Automation - portal endpoints (rooms, timetable, swaps, exams, materials, GPA, software, events, accounts)",
+    "description": "Every request has tests, and the collection logs in by itself.\n\nBefore every run: reset the seed on the target (`SEED_PASSWORD=... python -m scripts.seed --reset` for FastAPI, the seeder for PHP).\nSet `base_url` (FastAPI or PHP) and `password` (= SEED_PASSWORD, as Current value only, so it is never exported). Run from the repository root, so the file paths resolve:\n\n  powershell docs/postman/run-newman.ps1 -BaseUrl <url> -Password <seed password>\n\nFolder 10 changes the data and is skipped unless asked for.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
-  "variable": [
-    {
-      "key": "base_url",
-      "value": "http://127.0.0.1:8000"
-    },
-    {
-      "key": "token",
-      "value": ""
-    }
-  ],
   "item": [
     {
-      "name": "Timetable import & view",
+      "name": "0. Setup (logins)",
       "item": [
         {
-          "name": "Preview import (dry run)",
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/health",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as student (se-9244330)",
           "request": {
             "method": "POST",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{base_url}}/api/timetable/import",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "timetable",
-                "import"
+            "url": "{{base_url}}/api/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"se-9244330\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"logged in\", () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test(\"has a token\", () => pm.expect(res.token).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"studentToken\", res.token);",
+                  "pm.collectionVariables.set(\"studentTeacherId\", res.user.teacher_id);",
+                  "pm.collectionVariables.set(\"studentSectionId\", res.user.section_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as teacher (tr-100201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"tr-100201\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"logged in\", () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test(\"has a token\", () => pm.expect(res.token).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"teacherToken\", res.token);",
+                  "pm.collectionVariables.set(\"teacherTeacherId\", res.user.teacher_id);",
+                  "pm.collectionVariables.set(\"teacherSectionId\", res.user.section_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as hod (hod-100301)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"hod-100301\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"logged in\", () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test(\"has a token\", () => pm.expect(res.token).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"hodToken\", res.token);",
+                  "pm.collectionVariables.set(\"hodTeacherId\", res.user.teacher_id);",
+                  "pm.collectionVariables.set(\"hodSectionId\", res.user.section_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as admin (adm-100001)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"adm-100001\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"logged in\", () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test(\"has a token\", () => pm.expect(res.token).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"adminToken\", res.token);",
+                  "pm.collectionVariables.set(\"adminTeacherId\", res.user.teacher_id);",
+                  "pm.collectionVariables.set(\"adminSectionId\", res.user.section_id);"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Logs in once per role and stores the tokens. Needs the collection variable `password` (= SEED_PASSWORD)."
+    },
+    {
+      "name": "1. Rooms and reference data",
+      "item": [
+        {
+          "name": "Departments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/departments",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"each department has an id\", () => body.forEach(d => pm.expect(d).to.have.property(\"id\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Courses",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/courses?search=design",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Courses (all, picks one for the next folders)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/courses",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"at least one course\", () => pm.expect(body.length).to.be.above(0));",
+                  "pm.collectionVariables.set(\"courseId\", body[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List rooms",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/rooms?min_capacity=40",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"all rooms hold 40 or more\", () => body.forEach(r => pm.expect(r.capacity).to.be.at.least(40)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create room (admin/HOD)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/rooms",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "Admin/HOD. Select backend/data/sample_timetables/sample_SE_flat.xlsx",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{roomName}}\",\n  \"capacity\": 50,\n  \"building\": \"Block A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"roomName\", \"PM-\" + String(Date.now()).slice(-8));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200 or 201\", () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const room = pm.response.json();",
+                  "pm.test(\"room fields\", () => {",
+                  "    pm.expect(room.name).to.eql(pm.collectionVariables.get(\"roomName\"));",
+                  "    pm.expect(room.capacity).to.eql(50);",
+                  "});",
+                  "pm.collectionVariables.set(\"roomId\", room.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update room",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/rooms/{{roomId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"capacity\": 60\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"capacity changed\", () => pm.expect(pm.response.json().capacity).to.eql(60));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empty rooms",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/rooms/empty?day=Monday&start=10:00&end=11:30",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Timetable view and import preview",
+      "item": [
+        {
+          "name": "List timetable",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/timetable?day=Monday",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"only Monday classes\", () => body.forEach(e => pm.expect(e.day_of_week).to.eql(\"Monday\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preview import (dry run)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/timetable/import",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "formdata",
               "formdata": [
@@ -56,309 +530,298 @@
                 {
                   "key": "file",
                   "type": "file",
-                  "src": []
+                  "src": "docs/postman/files/BSSE-5A.csv"
                 }
               ]
             }
-          }
-        },
-        {
-          "name": "Import for real",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer is an object\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+                ]
               }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/timetable/import",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "timetable",
-                "import"
-              ]
-            },
-            "description": "",
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "department_code",
-                  "value": "SE",
-                  "type": "text"
-                },
-                {
-                  "key": "dry_run",
-                  "value": "false",
-                  "type": "text"
-                },
-                {
-                  "key": "file",
-                  "type": "file",
-                  "src": []
-                }
-              ]
             }
-          }
-        },
-        {
-          "name": "List timetable",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/timetable?day=Monday",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "timetable"
-              ],
-              "query": [
-                {
-                  "key": "day",
-                  "value": "Monday"
-                }
-              ]
-            },
-            "description": ""
-          }
+          ]
         }
       ]
     },
     {
-      "name": "Rooms & reference data",
+      "name": "3. Swaps: reject and cancel",
       "item": [
         {
-          "name": "List rooms",
+          "name": "Teacher: my timetable",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/rooms?min_capacity=40",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "rooms"
-              ],
-              "query": [
+            "header": [],
+            "url": "{{base_url}}/api/timetable?teacher_id={{teacherTeacherId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
                 {
-                  "key": "min_capacity",
-                  "value": "40"
+                  "key": "token",
+                  "value": "{{teacherToken}}",
+                  "type": "string"
                 }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "function find(day, start) {",
+                  "    const e = pm.response.json().find(x => x.day_of_week === day && x.start_time.startsWith(start));",
+                  "    pm.expect(e, day + \" \" + start).to.exist;",
+                  "    return e;",
+                  "}",
+                  "pm.collectionVariables.set(\"freeEntryId\", find(\"Wednesday\", \"10:00\").id);"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Empty rooms",
+          "name": "HOD: my timetable",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/rooms/empty?day=Monday&start=10:00&end=11:30",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "rooms",
-                "empty"
-              ],
-              "query": [
+            "header": [],
+            "url": "{{base_url}}/api/timetable?teacher_id={{hodTeacherId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
                 {
-                  "key": "day",
-                  "value": "Monday"
-                },
-                {
-                  "key": "start",
-                  "value": "10:00"
-                },
-                {
-                  "key": "end",
-                  "value": "11:30"
+                  "key": "token",
+                  "value": "{{hodToken}}",
+                  "type": "string"
                 }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "function find(day, start) {",
+                  "    const e = pm.response.json().find(x => x.day_of_week === day && x.start_time.startsWith(start));",
+                  "    pm.expect(e, day + \" \" + start).to.exist;",
+                  "    return e;",
+                  "}",
+                  "pm.collectionVariables.set(\"freeTargetId\", find(\"Wednesday\", \"08:30\").id);"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Create room (admin/HOD)",
+          "name": "Teacher: ask for a swap (to be rejected)",
           "request": {
             "method": "POST",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{base_url}}/api/rooms",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "rooms"
-              ]
-            },
-            "description": "",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"R-20\",\n  \"capacity\": 50,\n  \"building\": \"Block A\"\n}"
-            }
-          }
-        },
-        {
-          "name": "Update room",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/rooms/1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "rooms",
-                "1"
-              ]
-            },
-            "description": "",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"capacity\": 60\n}"
-            }
-          }
-        },
-        {
-          "name": "Departments",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/departments",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "departments"
-              ]
-            },
-            "description": ""
-          }
-        },
-        {
-          "name": "Courses",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/courses?search=design",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "courses"
-              ],
-              "query": [
+            "url": "{{base_url}}/api/swap-requests",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
                 {
-                  "key": "search",
-                  "value": "design"
+                  "key": "token",
+                  "value": "{{teacherToken}}",
+                  "type": "string"
                 }
               ]
             },
-            "description": ""
-          }
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"entry_id\": {{freeEntryId}},\n  \"target_entry_id\": {{freeTargetId}},\n  \"reason\": \"Postman: to be rejected\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "const swap = pm.response.json();",
+                  "pm.test(\"status is pending\", () => pm.expect(swap.status).to.eql(\"pending\"));",
+                  "pm.collectionVariables.set(\"swapId\", swap.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "HOD: reject the swap",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/swap-requests/{{swapId}}/reject",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hodToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Postman: not possible this week\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status is rejected\", () => pm.expect(pm.response.json().status).to.eql(\"rejected\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Teacher: ask for the same swap again (to be cancelled)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/swap-requests",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{teacherToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"entry_id\": {{freeEntryId}},\n  \"target_entry_id\": {{freeTargetId}},\n  \"reason\": \"Postman: to be cancelled\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "const swap = pm.response.json();",
+                  "pm.test(\"status is pending\", () => pm.expect(swap.status).to.eql(\"pending\"));",
+                  "pm.collectionVariables.set(\"swapId\", swap.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Teacher: cancel the swap",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/swap-requests/{{swapId}}/cancel",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{teacherToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status is cancelled\", () => pm.expect(pm.response.json().status).to.eql(\"cancelled\"));"
+                ]
+              }
+            }
+          ]
         }
-      ]
+      ],
+      "description": "Needs a freshly reset seed (the demo swap moves the same two classes)."
     },
     {
-      "name": "Exam repository",
+      "name": "4. Exam repository",
       "item": [
         {
           "name": "Upload paper (teacher/HOD/admin)",
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/exam-papers",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "exam-papers"
+            "header": [],
+            "url": "{{base_url}}/api/exam-papers",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "",
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "course_id",
-                  "value": "1",
+                  "value": "{{courseId}}",
                   "type": "text"
                 },
                 {
                   "key": "title",
-                  "value": "CS101 Midterm",
+                  "value": "Postman Midterm",
                   "type": "text"
                 },
                 {
@@ -384,139 +847,152 @@
                 {
                   "key": "file",
                   "type": "file",
-                  "src": []
+                  "src": "docs/postman/files/sample.pdf"
                 }
               ]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200 or 201\", () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const p = pm.response.json();",
+                  "pm.test(\"paper fields\", () => {",
+                  "    pm.expect(p.title).to.eql(\"Postman Midterm\");",
+                  "    pm.expect(p.exam_type).to.eql(\"midterm\");",
+                  "});",
+                  "pm.collectionVariables.set(\"paperId\", p.id);"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Search papers",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/exam-papers?course_id=1&term=Fall 2025&exam_type=midterm&q=ali",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "exam-papers"
-              ],
-              "query": [
+            "header": [],
+            "url": "{{base_url}}/api/exam-papers?course_id={{courseId}}&term=Fall%202025&exam_type=midterm&q=ali",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
                 {
-                  "key": "course_id",
-                  "value": "1"
-                },
-                {
-                  "key": "term",
-                  "value": "Fall 2025"
-                },
-                {
-                  "key": "exam_type",
-                  "value": "midterm"
-                },
-                {
-                  "key": "q",
-                  "value": "ali"
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
                 }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"the uploaded paper is listed\", () => pm.expect(body.map(p => p.id)).to.include(Number(pm.collectionVariables.get(\"paperId\"))));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Download paper",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/exam-papers/1/download",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "exam-papers",
-                "1",
-                "download"
+            "header": [],
+            "url": "{{base_url}}/api/exam-papers/{{paperId}}/download",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"sent as a download\", () => pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.include(\"attachment\"));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Delete paper",
           "request": {
             "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/exam-papers/1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "exam-papers",
-                "1"
+            "header": [],
+            "url": "{{base_url}}/api/exam-papers/{{paperId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200 or 204\", () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "Lecture materials",
+      "name": "5. Lecture materials",
       "item": [
         {
           "name": "Upload material",
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/lecture-materials",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "lecture-materials"
+            "header": [],
+            "url": "{{base_url}}/api/lecture-materials",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "",
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "course_id",
-                  "value": "1",
+                  "value": "{{courseId}}",
                   "type": "text"
                 },
                 {
                   "key": "title",
-                  "value": "Week 1 slides",
+                  "value": "Postman slides",
                   "type": "text"
                 },
                 {
@@ -532,143 +1008,184 @@
                 {
                   "key": "file",
                   "type": "file",
-                  "src": []
+                  "src": "docs/postman/files/sample.pdf"
                 }
               ]
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200 or 201\", () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const m = pm.response.json();",
+                  "pm.test(\"material fields\", () => {",
+                  "    pm.expect(m.title).to.eql(\"Postman slides\");",
+                  "    pm.expect(m.material_type).to.eql(\"slides\");",
+                  "});",
+                  "pm.collectionVariables.set(\"materialId\", m.id);"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "List materials",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/lecture-materials?course_id=1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "lecture-materials"
-              ],
-              "query": [
+            "header": [],
+            "url": "{{base_url}}/api/lecture-materials?course_id={{courseId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
                 {
-                  "key": "course_id",
-                  "value": "1"
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
                 }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"the uploaded material is listed\", () => pm.expect(body.map(m => m.id)).to.include(Number(pm.collectionVariables.get(\"materialId\"))));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Materials grouped by instructor",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/lecture-materials/by-course/1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "lecture-materials",
-                "by-course",
-                "1"
+            "header": [],
+            "url": "{{base_url}}/api/lecture-materials/by-course/{{courseId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer is JSON\", () => pm.expect(pm.response.json()).to.exist);"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Download material",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/lecture-materials/1/download",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "lecture-materials",
-                "1",
-                "download"
+            "header": [],
+            "url": "{{base_url}}/api/lecture-materials/{{materialId}}/download",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"sent as a download\", () => pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.include(\"attachment\"));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Delete material",
           "request": {
             "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/lecture-materials/1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "lecture-materials",
-                "1"
+            "header": [],
+            "url": "{{base_url}}/api/lecture-materials/{{materialId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200 or 204\", () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "GPA / CGPA",
+      "name": "6. GPA / CGPA",
       "item": [
         {
           "name": "Grade scale",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/gpa/grade-scale",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "gpa",
-                "grade-scale"
+            "header": [],
+            "url": "{{base_url}}/api/gpa/grade-scale",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"scale is not empty\", () => pm.expect(Object.keys(pm.response.json()).length).to.be.above(0));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Calculate (nothing saved)",
@@ -676,31 +1193,43 @@
             "method": "POST",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{base_url}}/api/gpa/calculate",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "gpa",
-                "calculate"
+            "url": "{{base_url}}/api/gpa/calculate",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"terms\": [\n    {\n      \"term\": \"Fall 2025\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A\",\n          \"course_code\": \"CS101\"\n        },\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"B+\"\n        },\n        {\n          \"credit_hours\": 4,\n          \"grade\": \"C\"\n        }\n      ]\n    },\n    {\n      \"term\": \"Spring 2026\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A-\"\n        }\n      ]\n    }\n  ],\n  \"repeat_policy\": \"all\"\n}"
+              "raw": "{\n  \"terms\": [\n    {\n      \"term\": \"Fall 2025\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A\",\n          \"course_code\": \"CS101\"\n        },\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"B+\"\n        },\n        {\n          \"credit_hours\": 4,\n          \"grade\": \"C\"\n        }\n      ]\n    },\n    {\n      \"term\": \"Spring 2026\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A-\"\n        }\n      ]\n    }\n  ],\n  \"repeat_policy\": \"all\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer is an object\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Calculate on top of previous CGPA",
@@ -708,31 +1237,43 @@
             "method": "POST",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{base_url}}/api/gpa/calculate",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "gpa",
-                "calculate"
+            "url": "{{base_url}}/api/gpa/calculate",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"terms\": [\n    {\n      \"term\": \"Next term\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A\"\n        }\n      ]\n    }\n  ],\n  \"previous_cgpa\": 3.0,\n  \"previous_credit_hours\": 60\n}"
+              "raw": "{\n  \"terms\": [\n    {\n      \"term\": \"Next term\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A\"\n        }\n      ]\n    }\n  ],\n  \"previous_cgpa\": 3.0,\n  \"previous_credit_hours\": 60\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer is an object\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Save a grade",
@@ -740,175 +1281,224 @@
             "method": "POST",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{base_url}}/api/gpa/records",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "gpa",
-                "records"
+            "url": "{{base_url}}/api/gpa/records",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"term\": \"Fall 2025\",\n  \"course_code\": \"CS101\",\n  \"course_title\": \"Programming Fundamentals\",\n  \"credit_hours\": 3,\n  \"grade\": \"A\"\n}"
+              "raw": "{\n  \"term\": \"Fall 2025\",\n  \"course_code\": \"CS101\",\n  \"course_title\": \"Programming Fundamentals\",\n  \"credit_hours\": 3,\n  \"grade\": \"A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200 or 201\", () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"record fields\", () => {",
+                  "    pm.expect(r.course_code).to.eql(\"CS101\");",
+                  "    pm.expect(r.grade).to.eql(\"A\");",
+                  "});",
+                  "pm.collectionVariables.set(\"recordId\", r.id);"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "My saved grades",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/gpa/records",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "gpa",
-                "records"
+            "header": [],
+            "url": "{{base_url}}/api/gpa/records",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer has the saved grades\", () => pm.expect(JSON.stringify(body)).to.include(\"CS101\"));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "My GPA/CGPA summary",
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/gpa/summary?repeat_policy=all",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "gpa",
-                "summary"
-              ],
-              "query": [
+            "header": [],
+            "url": "{{base_url}}/api/gpa/summary?repeat_policy=all",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
                 {
-                  "key": "repeat_policy",
-                  "value": "all"
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
                 }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer is an object\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Delete saved grade",
           "request": {
             "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/gpa/records/1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "gpa",
-                "records",
-                "1"
+            "header": [],
+            "url": "{{base_url}}/api/gpa/records/{{recordId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200 or 204\", () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "Software directory",
+      "name": "7. Software directory",
       "item": [
-        {
-          "name": "List software",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/software-resources?category=IDE",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "software-resources"
-              ],
-              "query": [
-                {
-                  "key": "category",
-                  "value": "IDE"
-                }
-              ]
-            },
-            "description": ""
-          }
-        },
         {
           "name": "Add software",
           "request": {
             "method": "POST",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{base_url}}/api/software-resources",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "software-resources"
+            "url": "{{base_url}}/api/software-resources",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{teacherToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Visual Studio Code\",\n  \"category\": \"IDE\",\n  \"download_url\": \"https://code.visualstudio.com\",\n  \"instructions\": \"Install with the default options.\",\n  \"course_id\": 1\n}"
+              "raw": "{\n  \"name\": \"Visual Studio Code\",\n  \"category\": \"IDE\",\n  \"download_url\": \"https://code.visualstudio.com\",\n  \"instructions\": \"Install with the default options.\",\n  \"course_id\": {{courseId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"software fields\", () => {",
+                  "    pm.expect(s.name).to.eql(\"Visual Studio Code\");",
+                  "    pm.expect(s.category).to.eql(\"IDE\");",
+                  "});",
+                  "pm.collectionVariables.set(\"softwareId\", s.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List software",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/software-resources?category=IDE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"the new entry is listed\", () => pm.expect(body.map(s => s.id)).to.include(Number(pm.collectionVariables.get(\"softwareId\"))));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Update software",
@@ -916,120 +1506,163 @@
             "method": "PUT",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{base_url}}/api/software-resources/1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "software-resources",
-                "1"
+            "url": "{{base_url}}/api/software-resources/{{softwareId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{teacherToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"category\": \"Editor\"\n}"
+              "raw": "{\n  \"category\": \"Editor\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"only the category changed\", () => {",
+                  "    pm.expect(s.category).to.eql(\"Editor\");",
+                  "    pm.expect(s.name).to.eql(\"Visual Studio Code\");",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Delete software",
           "request": {
             "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/software-resources/1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "software-resources",
-                "1"
+            "header": [],
+            "url": "{{base_url}}/api/software-resources/{{softwareId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{teacherToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "Event calendar",
+      "name": "8. Event calendar",
       "item": [
-        {
-          "name": "Events in a month",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/events?month=2026-10",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "events"
-              ],
-              "query": [
-                {
-                  "key": "month",
-                  "value": "2026-10"
-                }
-              ]
-            },
-            "description": ""
-          }
-        },
         {
           "name": "Create event (admin/HOD)",
           "request": {
             "method": "POST",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{base_url}}/api/events",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "events"
+            "url": "{{base_url}}/api/events",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Midterm exams\",\n  \"event_type\": \"deadline\",\n  \"start_date\": \"2026-10-20\",\n  \"end_date\": \"2026-10-25\",\n  \"location\": \"Main campus\"\n}"
+              "raw": "{\n  \"title\": \"Midterm exams\",\n  \"event_type\": \"deadline\",\n  \"start_date\": \"2026-10-20\",\n  \"end_date\": \"2026-10-25\",\n  \"location\": \"Main campus\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"event fields\", () => {",
+                  "    pm.expect(e.title).to.eql(\"Midterm exams\");",
+                  "    pm.expect(e.start_date).to.eql(\"2026-10-20\");",
+                  "    pm.expect(e.end_date).to.eql(\"2026-10-25\");",
+                  "});",
+                  "pm.collectionVariables.set(\"eventId\", e.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Events in a month",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/events?month=2026-10",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"answer is a list\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "pm.test(\"the new event is listed\", () => pm.expect(body.map(e => e.id)).to.include(Number(pm.collectionVariables.get(\"eventId\"))));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Update event",
@@ -1037,57 +1670,368 @@
             "method": "PUT",
             "header": [
               {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              },
-              {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "url": {
-              "raw": "{{base_url}}/api/events/1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "events",
-                "1"
+            "url": "{{base_url}}/api/events/{{eventId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
             },
-            "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Mid-term exams\"\n}"
+              "raw": "{\n  \"title\": \"Mid-term exams\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const e = pm.response.json();",
+                  "pm.test(\"only the title changed\", () => {",
+                  "    pm.expect(e.title).to.eql(\"Mid-term exams\");",
+                  "    pm.expect(e.location).to.eql(\"Main campus\");",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Delete event",
           "request": {
             "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/events/1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "events",
-                "1"
+            "header": [],
+            "url": "{{base_url}}/api/events/{{eventId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
               ]
-            },
-            "description": ""
-          }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
         }
       ]
+    },
+    {
+      "name": "9. Accounts: create and activate",
+      "item": [
+        {
+          "name": "Admin: create a teacher account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/users",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{newIdentifier}}\",\n  \"name\": \"POSTMAN TEACHER\",\n  \"role\": \"teacher\",\n  \"password\": \"Postman-pass-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"newIdentifier\", \"tr-\" + String(Date.now()).slice(-6));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "const u = pm.response.json();",
+                  "pm.test(\"user fields\", () => {",
+                  "    pm.expect(u.identifier).to.eql(pm.collectionVariables.get(\"newIdentifier\"));",
+                  "    pm.expect(u.role).to.eql(\"teacher\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Roster student: activate the account (se-9244331)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/activate",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"se-9244331\",\n  \"new_password\": \"Postman-pass-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test(\"logged in with a token\", () => pm.expect(res.token).to.be.a(\"string\"));",
+                  "pm.test(\"answer is the same user\", () => pm.expect(res.user.identifier).to.eql(\"se-9244331\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "se-9244331 (Fatima Noor) is left un-activated by the seed on purpose. Activating her works once per reset, so reset the seed before running this folder again."
+    },
+    {
+      "name": "10. Real import (CHANGES THE DATA)",
+      "item": [
+        {
+          "name": "Import for real",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/timetable/import",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "department_code",
+                  "value": "SE",
+                  "type": "text"
+                },
+                {
+                  "key": "dry_run",
+                  "value": "false",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "docs/postman/files/BSSE-5A.csv"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer is an object\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Writes the sample timetable into the database. Run it on purpose only (run-newman.ps1 -WithImport)."
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "studentToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "studentTeacherId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "studentSectionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "teacherToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "teacherTeacherId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "teacherSectionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "hodToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "hodTeacherId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "hodSectionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminTeacherId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminSectionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "courseId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "roomId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "roomName",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "freeEntryId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "freeTargetId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "swapId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paperId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "materialId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "recordId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "softwareId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "eventId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "newIdentifier",
+      "value": "",
+      "type": "string"
     }
   ]
 }
