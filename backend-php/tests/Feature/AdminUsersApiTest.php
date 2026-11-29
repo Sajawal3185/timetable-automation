@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\Section;
 use App\Models\Teacher;
 use App\Models\User;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 /** GET/PUT /api/admin/users, GET /api/sections, GET /api/teachers (new in PHP, "Fully Working Website" 5-C). */
@@ -44,8 +45,8 @@ class AdminUsersApiTest extends TestCase
 
         $this->assertSame(['A Waiting', 'B Linked'], array_column($this->getJson('/api/admin/users?role=teacher')->json(), 'name'));
         $this->assertSame(['C Student'], array_column($this->getJson("/api/admin/users?department_id={$this->cs->id}")->json(), 'name'));
-        // staff not linked yet: the ones the admin has to link (the admin has no teacher record either)
-        $this->assertSame([$waiting->id, $this->admin->id], array_column($this->getJson('/api/admin/users?unlinked=true')->json(), 'id'));
+        // teachers/HODs not linked yet: the ones the admin has to link (admins never have a teacher record)
+        $this->assertSame([$waiting->id], array_column($this->getJson('/api/admin/users?unlinked=true')->json(), 'id'));
         $this->assertCount(1, $this->getJson('/api/admin/users?limit=1&skip=1')->json());
         $this->getJson('/api/admin/users?role=boss')->assertStatus(422);
     }
@@ -160,6 +161,51 @@ class AdminUsersApiTest extends TestCase
         $this->withToken($token)->getJson('/api/admin/users')->assertOk();
     }
 
+    public function test_demotion_takes_effect_on_the_next_request(): void
+    {
+        $other = User::factory()->role('admin')->create();
+        $token = $this->tokenFor($other);
+        $this->asUser($this->admin)->putJson("/api/admin/users/{$other->id}", ['role' => 'teacher'])->assertOk()
+            ->assertJsonPath('role', 'teacher');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->getJson('/api/admin/users')->assertForbidden();
+    }
+
+    public function test_a_refused_link_rolls_back_the_role_change_sent_with_it(): void
+    {
+        $user = User::factory()->role('teacher')->create();
+        $record = Teacher::factory()->create(['user_id' => User::factory()->role('teacher')->create()->id]);
+        $this->asUser($this->admin);
+
+        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'admin', 'teacher_id' => $record->id])->assertStatus(409);
+        $this->assertSame('teacher', $user->fresh()->role);
+    }
+
+    public function test_role_changes_are_logged(): void
+    {
+        $user = User::factory()->role('teacher')->create();
+        Log::spy();
+        $this->asUser($this->admin)->putJson("/api/admin/users/{$user->id}", ['role' => 'admin'])->assertOk();
+
+        Log::shouldHaveReceived('info')->once()->with('Role changed',
+            ['user_id' => $user->id, 'from' => 'teacher', 'to' => 'admin', 'by' => $this->admin->id]);
+    }
+
+    public function test_a_students_department_follows_their_section(): void
+    {
+        $section = Section::factory()->create(['department_id' => $this->se->id]);
+        $student = User::factory()->role('student')->create(['department_id' => $this->se->id, 'section_id' => $section->id]);
+        $this->asUser($this->admin);
+
+        foreach ([$this->cs->id, null] as $dept) {
+            $this->putJson("/api/admin/users/{$student->id}", ['department_id' => $dept])->assertStatus(400)
+                ->assertExactJson(['detail' => "A student's department must match their section's department"]);
+        }
+        $this->putJson("/api/admin/users/{$student->id}", ['department_id' => $this->se->id])->assertOk();
+        $this->assertSame($this->se->id, $student->fresh()->department_id);
+    }
+
     public function test_update_errors(): void
     {
         $this->asUser($this->admin);
@@ -193,6 +239,14 @@ class AdminUsersApiTest extends TestCase
         $this->asRole('student');
 
         $this->assertSame(['Dr. Ali', 'Mr. Bilal', 'Ms. Hina'], array_column($this->getJson('/api/teachers')->assertOk()->json(), 'name'));
+        // who is linked to which account is the admin's business: no user_id, ?unlinked ignored
+        $this->getJson("/api/teachers?department_id={$this->se->id}")->assertExactJson([
+            ['id' => $linked->id, 'name' => 'Dr. Ali', 'department_id' => $this->se->id],
+            ['id' => $free->id, 'name' => 'Mr. Bilal', 'department_id' => $this->se->id],
+        ]);
+        $this->assertCount(3, $this->getJson('/api/teachers?unlinked=true')->json());
+
+        $this->asUser($this->admin);
         $this->getJson("/api/teachers?department_id={$this->se->id}")->assertExactJson([
             ['id' => $linked->id, 'name' => 'Dr. Ali', 'department_id' => $this->se->id, 'user_id' => $user->id],
             ['id' => $free->id, 'name' => 'Mr. Bilal', 'department_id' => $this->se->id, 'user_id' => null],

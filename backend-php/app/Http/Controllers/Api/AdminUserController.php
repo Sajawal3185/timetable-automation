@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\UpdateUserRequest;
 use App\Http\Resources\AdminUserResource;
 use App\Models\Department;
+use App\Models\Section;
 use App\Models\Teacher;
 use App\Models\User;
 use App\Support\Paging;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The admin's users screen ("What We Need for a Fully Working Website", 5-C).
@@ -30,9 +32,12 @@ class AdminUserController extends Controller
     /** Staff roles an admin may give. Student accounts stay students (their email proves it). */
     private const STAFF_ROLES = [Roles::TEACHER, Roles::HOD, Roles::ADMIN];
 
+    /** Roles that teach, so they need a teacher record. Admins never have one. */
+    private const TEACHING_ROLES = [Roles::TEACHER, Roles::HOD];
+
     /**
-     * Users by name. ?role=, ?department_id=, ?unlinked=true (staff with no teacher
-     * record: the ones waiting to be linked), ?skip=&limit= (X-Total-Count).
+     * Users by name. ?role=, ?department_id=, ?unlinked=true (teachers and HODs with
+     * no teacher record: the ones waiting to be linked), ?skip=&limit= (X-Total-Count).
      */
     public function index(Request $request): JsonResponse
     {
@@ -46,7 +51,7 @@ class AdminUserController extends Controller
             ->when($q['role'] ?? null, fn (Builder $b, $role) => $b->where('role', $role))
             ->when($q['department_id'] ?? null, fn (Builder $b, $id) => $b->where('department_id', $id))
             ->when(in_array($q['unlinked'] ?? null, ['true', '1'], true),
-                fn (Builder $b) => $b->whereIn('role', self::STAFF_ROLES)->whereDoesntHave('teacher'));
+                fn (Builder $b) => $b->whereIn('role', self::TEACHING_ROLES)->whereDoesntHave('teacher'));
 
         [$users, $total] = Paging::get($query, $request);
 
@@ -56,7 +61,8 @@ class AdminUserController extends Controller
     /**
      * Changes only the fields sent:
      *   role           teacher, hod or admin; never your own; never for a student account
-     *   department_id  an existing department, or null (not for a HOD)
+     *   department_id  an existing department, or null (not for a HOD; for a student
+     *                  in a section, only that section's department)
      *   teacher_id     link this account to a teacher record (one account per record),
      *                  or null to unlink; staff accounts only
      */
@@ -64,8 +70,10 @@ class AdminUserController extends Controller
     {
         $data = $request->validated();
 
-        $user = DB::transaction(function () use ($data, $userId, $request) {
+        $oldRole = null;
+        $user = DB::transaction(function () use ($data, $userId, $request, &$oldRole) {
             $user = User::whereKey($userId)->lockForUpdate()->first() ?? abort(404, 'User not found');
+            $oldRole = $user->role;
 
             if (array_key_exists('role', $data) && $data['role'] !== $user->role) {
                 if ($user->id === $request->user()->id) {
@@ -81,6 +89,13 @@ class AdminUserController extends Controller
                 if ($data['department_id'] !== null && ! Department::whereKey($data['department_id'])->exists()) {
                     abort(400, 'Department not found');
                 }
+                // A student's department comes from their section; changing only one
+                // of the two would leave them in a section of another department.
+                if ($user->role === Roles::STUDENT && $user->section_id !== null
+                    && ($data['department_id'] === null
+                        || (int) Section::whereKey($user->section_id)->value('department_id') !== (int) $data['department_id'])) {
+                    abort(400, "A student's department must match their section's department");
+                }
                 $user->department_id = $data['department_id'];
             }
             // A HOD without a department could never decide any swap (BE-07).
@@ -95,6 +110,11 @@ class AdminUserController extends Controller
 
             return $user;
         });
+
+        if ($user->role !== $oldRole) {   // audit trail, only after the change was saved
+            Log::info('Role changed', ['user_id' => $user->id, 'from' => $oldRole, 'to' => $user->role,
+                'by' => $request->user()->id]);
+        }
 
         return new AdminUserResource($user->fresh('teacher'));
     }

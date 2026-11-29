@@ -14,6 +14,7 @@ use App\Models\Room;
 use App\Models\Section;
 use App\Models\Teacher;
 use App\Support\DayTime;
+use App\Support\Roles;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -170,17 +171,19 @@ class RoomController extends Controller
 
     /**
      * Teachers by name, for teacher names in the timetable and the admin's
-     * "link this account" picker. user_id is null while no account is linked.
+     * "link this account" picker. user_id (null while no account is linked) and
+     * ?unlinked are for admins only: other users get id, name, department_id.
      * Not in FastAPI.
      */
     public function teachers(Request $request): JsonResponse
     {
         $q = $request->validate(['department_id' => ['nullable', 'integer'], 'unlinked' => ['sometimes', 'in:true,false,1,0']]);
+        $admin = $request->user()->role === Roles::ADMIN;
 
         $rows = Teacher::orderBy('name')->orderBy('id')
             ->when($q['department_id'] ?? null, fn (Builder $b, $id) => $b->where('department_id', $id))
-            ->when(in_array($q['unlinked'] ?? null, ['true', '1'], true), fn (Builder $b) => $b->whereNull('user_id'))
-            ->get(['id', 'name', 'department_id', 'user_id']);
+            ->when($admin && in_array($q['unlinked'] ?? null, ['true', '1'], true), fn (Builder $b) => $b->whereNull('user_id'))
+            ->get($admin ? ['id', 'name', 'department_id', 'user_id'] : ['id', 'name', 'department_id']);
 
         return response()->json($rows);
     }
