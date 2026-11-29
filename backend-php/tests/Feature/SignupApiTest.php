@@ -24,7 +24,7 @@ class SignupApiTest extends TestCase
 {
     private const STUDENT = 'numl-f24-26789@numls.edu.pk';
 
-    private const STAFF = 'ali.khan@numls.edu.pk';
+    private const STAFF = 'ali.khan@numl.edu.pk';
 
     private const PASSWORD = 'long-enough-1';
 
@@ -116,6 +116,44 @@ class SignupApiTest extends TestCase
         $this->login(self::STAFF)->assertOk();    // can log in at once
     }
 
+    public function test_numlit_campus_student_signs_up_as_a_student(): void
+    {
+        $email = 'numl-isb-f25-23367@numlit.edu.pk';
+        $this->postJson('/api/auth/signup', $this->studentBody(['email' => '  NUML-ISB-F25-23367@numlit.edu.pk ']))->assertStatus(202)
+            ->assertJsonPath('email', $email)->assertJsonPath('kind', 'student');
+
+        $user = $this->verify($email)->assertOk()->json('user');
+        $this->assertSame(['student', 'numl-isb-f25-23367'], [$user['role'], $user['identifier']]);
+        $this->assertSame('23367', User::find($user['id'])->sys_id);
+        $this->login('NUML-ISB-F25-23367')->assertOk();   // the ID part
+        $this->login($email)->assertOk();                 // or the full email
+    }
+
+    #[DataProvider('unknownStudentEmails')]
+    public function test_a_student_domain_email_that_fits_no_pattern_is_refused(string $email): void
+    {
+        $res = $this->postJson('/api/auth/signup', $this->staffBody(['email' => $email]))->assertStatus(400);
+
+        $this->assertStringContainsString('not in a format we know', $res->json('detail'));
+        $this->assertSame([0, []], [PendingSignup::count(), $this->outbox]);   // never a teacher by accident
+    }
+
+    public static function unknownStudentEmails(): array
+    {
+        // a staff-looking name on a student domain; the numls shape on numlit and back; no sys id
+        return [['ali.khan@numls.edu.pk'], ['someone@numlit.edu.pk'], ['numl-f24-26789@numlit.edu.pk'],
+            ['numl-isb-f25-23367@numls.edu.pk'], ['numl-f24-@numls.edu.pk']];
+    }
+
+    public function test_a_new_student_format_needs_only_a_config_line(): void
+    {
+        config(['timetable.signup.student_patterns' => [...config('timetable.signup.student_patterns'),
+            '/^numl-lhr-(?<sysid>\d+)@numls\.edu\.pk$/D']]);
+
+        $this->postJson('/api/auth/signup', $this->studentBody(['email' => 'numl-lhr-555@numls.edu.pk']))
+            ->assertStatus(202)->assertJsonPath('kind', 'student');
+    }
+
     public function test_role_is_never_taken_from_the_request(): void
     {
         $this->postJson('/api/auth/signup', $this->staffBody(['role' => 'admin']));
@@ -145,7 +183,7 @@ class SignupApiTest extends TestCase
     public static function foreignEmails(): array
     {
         return [['sara@gmail.com'], ['numl-f24-1@numls.edu.pk.evil.com'], ['a b@numls.edu.pk'], ['@numls.edu.pk'],
-            ["numl-f24-1@numls.edu.pk\nx"]];
+            ["numl-f24-1@numls.edu.pk\nx"], ['ali@numl.edu.pk.evil.com'], ['ali@evilnuml.edu.pk'], ['a@b@numl.edu.pk']];
     }
 
     #[DataProvider('badStudentDetails')]

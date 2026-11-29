@@ -46,6 +46,25 @@ return [
         'from_name' => env('EMAIL_FROM_NAME', 'NUML Timetable'),
     ],
 
+    // --- Signup: which NUML emails make which role (decided 28 Nov) ----------
+    // The email is the only proof of who someone is, so it alone decides the role.
+    // Emails are lowercased before matching. A new campus or student email
+    // format needs only one new line in student_patterns; the named group
+    // "sysid" becomes the student's sys_id.
+    'signup' => [
+        'student_patterns' => [
+            // numl-f24-26789@numls.edu.pk
+            '/^numl-[a-z]\d{2}-(?<sysid>\d+)@numls\.edu\.pk$/D',
+            // NUML-ISB-F25-23367@numlit.edu.pk (campus code, then the term)
+            '/^numl-[a-z]{2,5}-[a-z]\d{2}-(?<sysid>\d+)@numlit\.edu\.pk$/D',
+        ],
+        // Student-only domains: an address here that fits no pattern is refused (400),
+        // never made a teacher.
+        'student_domains' => ['numls.edu.pk', 'numlit.edu.pk'],
+        // name@numl.edu.pk: a teacher (only an admin makes anyone HOD or admin).
+        'staff_domains' => ['numl.edu.pk'],
+    ],
+
     // --- File uploads (exam papers, lecture materials) ----------------------
     // disk: a disk from config/filesystems.php. "local" = storage/app/private,
     // which is NOT kept across a Render redeploy (Supabase S3 later).

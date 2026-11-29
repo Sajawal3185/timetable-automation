@@ -28,19 +28,17 @@ use Illuminate\Support\Facades\Log;
  * Self-signup and forgot password (#93's routers/signup.py). All public.
  *
  * There is no university roster, so the NUML inbox is the proof: a 6-digit code
- * is emailed and must be typed back. The role is never sent: a student email
- * (numl-f24-26789@numls.edu.pk) makes a student, any other NUML address a
- * teacher, with no approval step (decided 14 Nov). Only an admin makes anyone
- * HOD or admin, and links a teacher account to its teacher record.
+ * is emailed and must be typed back. The role is never sent: the email decides
+ * (config/timetable.php "signup", decided 28 Nov). A student email
+ * (numl-f24-26789@numls.edu.pk, numl-isb-f25-23367@numlit.edu.pk) makes a
+ * student; name@numl.edu.pk makes a teacher, with no approval step; a student
+ * domain address that fits no student pattern is refused. Only an admin makes
+ * anyone HOD or admin, and links a teacher account to its teacher record.
  */
 class SignupController extends Controller
 {
-    public const EMAIL_DOMAIN = '@numls.edu.pk';
-
-    /** numl-<term letter><yy>-<sys id>@numls.edu.pk; any single letter, so spring students aren't pushed onto the staff path. */
-    private const STUDENT_EMAIL = '/^numl-([a-z])(\d{2})-(\d+)@numls\.edu\.pk$/D';
-
-    private const EMAIL_SHAPE = '/^[^@\s]+@numls\.edu\.pk$/D';
+    /** One local part (no space, no second @), then the domain. */
+    private const EMAIL_SHAPE = '/^[^@\s]+@([a-z0-9.-]+)$/D';
 
     private const ALREADY_REGISTERED = 'This email already has an account. Log in instead.';
 
@@ -78,7 +76,8 @@ class SignupController extends Controller
         $dept = Department::find($data['department_id']) ?? abort(422, 'Choose your department.');
 
         $pending = ['email' => $email, 'name' => trim($data['name']), 'department_id' => $dept->id];
-        if (preg_match(self::STUDENT_EMAIL, $email, $m)) {
+        $sysId = $this->studentSysId($email);
+        if ($sysId !== null) {
             $section = isset($data['section_id']) ? Section::find($data['section_id']) : null;
             if ($section === null || $section->department_id !== $dept->id) {
                 abort(422, 'Choose a section of your department.');
@@ -88,7 +87,7 @@ class SignupController extends Controller
                 abort(422, 'Roll number should look like se-9244330.');
             }
             $pending += ['kind' => 'student', 'identifier' => explode('@', $email)[0],   // numl-f24-26789
-                'section_id' => $section->id, 'roll_number' => $roll, 'sys_id' => $m[3]];
+                'section_id' => $section->id, 'roll_number' => $roll, 'sys_id' => $sysId];
         } else {
             $pending += ['kind' => 'staff', 'identifier' => $email];                     // staff log in with the email
         }
@@ -224,14 +223,36 @@ class SignupController extends Controller
 
     // ------------------------------------------------------------------ helpers
 
+    /** The lowercased email, if it is on a NUML domain (student or staff); otherwise 400. */
     private function numlEmail(string $raw): string
     {
         $email = Identifiers::normalize($raw);
-        if (! preg_match(self::EMAIL_SHAPE, $email)) {
-            abort(400, 'Use your NUML email (ending in '.self::EMAIL_DOMAIN.').');
+        $domains = [...config('timetable.signup.student_domains'), ...config('timetable.signup.staff_domains')];
+        if (! preg_match(self::EMAIL_SHAPE, $email, $m) || ! in_array($m[1], $domains, true)) {
+            abort(400, 'Use your NUML email (ending in @'.implode(', @', $domains).').');
         }
 
         return $email;
+    }
+
+    /**
+     * The sys id if the email fits a student pattern; null for a staff address.
+     * A student-domain address that fits no pattern is refused (400): it is not a
+     * teacher, and guessing a role for it would hand out the wrong one.
+     */
+    private function studentSysId(string $email): ?string
+    {
+        foreach (config('timetable.signup.student_patterns') as $pattern) {
+            if (preg_match($pattern, $email, $m)) {
+                return $m['sysid'];
+            }
+        }
+        if (in_array(substr(strrchr($email, '@'), 1), config('timetable.signup.student_domains'), true)) {
+            abort(400, 'This student email is not in a format we know. It should look like '
+                .'numl-f24-26789@numls.edu.pk or numl-isb-f25-23367@numlit.edu.pk.');
+        }
+
+        return null;
     }
 
     private function emailTaken(string $email, string $identifier): bool
