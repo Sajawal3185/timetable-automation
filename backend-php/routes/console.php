@@ -5,10 +5,54 @@ use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+/*
+| uploads:check: proves the upload disk works before anyone uploads for real.
+| Writes a small file, reads it back, lists it, deletes it. With UPLOAD_DISK=s3
+| this talks to Supabase, so wrong keys, a wrong endpoint or a missing bucket
+| show up here with the storage service's own error, not as a 500 later.
+*/
+Artisan::command('uploads:check', function () {
+    $name = config('timetable.uploads.disk');
+    $this->line("Upload disk: $name");
+    if ($name === 'local') {
+        $this->warn('local is wiped on every Render redeploy; set UPLOAD_DISK=s3 (DEPLOY.md).');
+    }
+
+    $path = 'healthcheck/'.bin2hex(random_bytes(8)).'.txt';
+    $body = 'uploads:check '.now()->toIso8601String();
+    try {
+        // throw => true: the storage service's real error instead of a bare false.
+        // Built inside the try: a bad disk can already fail while being set up.
+        $disk = Storage::build([...(config("filesystems.disks.$name") ?? []), 'throw' => true]);
+        $disk->put($path, $body);
+        $back = $disk->get($path);
+        $listed = in_array($path, $disk->files('healthcheck'), true);
+        $disk->delete($path);
+        $gone = ! $disk->exists($path);
+    } catch (Throwable $e) {
+        $this->error('FAILED: '.get_class($e).': '.$e->getMessage());
+        if ($e->getPrevious()) {
+            $this->error('Cause: '.$e->getPrevious()->getMessage());
+        }
+
+        return 1;
+    }
+    foreach (['write + read back' => $back === $body, 'listed' => $listed, 'deleted' => $gone] as $step => $ok) {
+        $this->line(($ok ? '  ok   ' : '  FAIL ').$step);
+    }
+    if ($back !== $body || ! $listed || ! $gone) {
+        return 1;
+    }
+    $this->info('Uploads work on this disk.');
+
+    return 0;
+})->purpose('Write, read and delete a test file on the upload disk');
 
 /*
 | What the container runs on every start (docker/start.sh), instead of a bare
