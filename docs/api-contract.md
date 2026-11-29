@@ -9,7 +9,7 @@ FastAPI's live docs at `/docs` can be used to check it.
 
 - **URLs:** every endpoint is `{API_BASE}/api/...`. Bodies are JSON, except file uploads (multipart). In the frontend, `API_BASE = null` switches to the mock files.
 - **Tokens** expire after 60 minutes (`ACCESS_TOKEN_EXPIRE_MINUTES`). There is no refresh token: on any `401` the frontend sends the user back to the login page.
-- **Auth:** every endpoint except `POST /api/auth/login`, `POST /api/auth/activate` and `GET /api/health` needs `Authorization: Bearer <JWT>`. Roles (lowercase): `student`, `teacher`, `hod`, `admin`. The role always comes from the database, never from the request.
+- **Auth:** every endpoint except `POST /api/auth/login`, `POST /api/auth/activate`, the signup and forgot-password endpoints (section 2) and `GET /api/health` needs `Authorization: Bearer <JWT>`. Roles (lowercase): `student`, `teacher`, `hod`, `admin`. The role always comes from the database, never from the request.
 - **Errors** look like `{"detail": "message"}`. Validation errors (422) carry a list in `detail`. A role that is not allowed gets `403 {"detail": "You do not have permission for this action"}`. Swap conflicts (409) carry an object: `{"detail": {"message": "...", "conflicts": [...]}}`.
 - **Formats:** dates `YYYY-MM-DD`; times `HH:MM` (24 hour); days `Monday` ... `Sunday` (short forms like `Mon` are accepted only in query strings); timestamps ISO 8601.
 - **Pagination:** list endpoints take `skip` and `limit`. Exam papers and materials also return `X-Total-Count`.
@@ -33,7 +33,26 @@ FastAPI's live docs at `/docs` can be used to check it.
 
 `identifier` is the login key: the roll number for students (for example `se-9244330`), and the staff identifier for staff. It is trimmed and lowercased before use. Send `Authorization: Bearer <token>` afterwards.
 
-There is no self-registration: students activate a roster account with `/activate`, and an admin creates staff accounts with `/users`.
+Students on the roster activate their account with `/activate`, and an admin creates staff accounts with `/users`. The PHP backend also has self-signup (below).
+
+### Signup and forgot password *(PHP backend only; all public)*
+
+The email decides the role; a `role` in the body is ignored. Emails are trimmed and lowercased.
+
+- **Student:** `numl-f24-26789@numls.edu.pk`, or `numl-isb-f25-23367@numlit.edu.pk` (campus code, then the term). They log in with the part before `@` or the full email.
+- **Teacher:** `name@numl.edu.pk`. They log in with the full email. No approval step, but an admin links them to their teacher record (`PUT /api/admin/users/{id}`) before swaps and makeup classes work for them.
+- **Refused with 400:** an `@numls.edu.pk` or `@numlit.edu.pk` address that fits no student pattern, and any other domain. Nobody gets HOD or admin from signup.
+
+New formats are one line in `config/timetable.php` (`signup.student_patterns`). Codes are 6 digits, work for 10 minutes and only once, allow 5 tries, and are sent at most once a minute per email.
+
+| Method | URL | Body | Success | Errors |
+| --- | --- | --- | --- | --- |
+| GET | `/api/auth/signup-options` | | `200 {departments: [{id, name, code}], sections: [{id, name, department_id}]}` | |
+| POST | `/api/auth/signup` | `{email, name, department_id, password}`; students also `section_id` and `roll_number` (`se-9244330`) | `202 {email, kind: "student"\|"staff", expires_in}`; a code is emailed, nothing is an account yet | `400` not a NUML email or an unknown student format, `409` the email has an account, `422` department, section or roll number, `429` within a minute of the last code, `503` the email couldn't be sent |
+| POST | `/api/auth/verify-email` | `{email, code}` | `200 {token, user}`, like login | `400` wrong code or the signup expired, `409` the email has an account, `429` too many tries |
+| POST | `/api/auth/resend-code` | `{email}` | `202` | `400` no open signup, `429` within a minute |
+| POST | `/api/auth/forgot-password` | `{identifier}` (ID or email) | always `202 {detail}`, so it can't reveal which accounts exist | |
+| POST | `/api/auth/reset-password` | `{identifier, code, new_password}` | `200 {detail}`; every older token stops working | `400` wrong code or unknown account (same message), `429` too many tries |
 
 User object: `{id, name, role, identifier, department_id, section_id, teacher_id}`. `department_id`, `section_id` and `teacher_id` are `null` when they do not apply; `teacher_id` is the `Teacher` row linked to this account, used to load a teacher's own timetable.
 
@@ -85,9 +104,17 @@ Notification object: `{id, type (schedule_changed/swap_requested/swap_approved/s
 | PUT | `/api/rooms/{id}` | hod, admin | any subset of the body above |
 | GET | `/api/departments` | any user | `[{id, name, code}]` |
 | GET | `/api/courses` | any user | query: `department_id`, `search`, `skip`, `limit` |
-| GET | `/api/sections` | any user | query: `department_id`. Returns `[{id, name, department_id, student_count}]`. Lets the frontend offer "pick a section" *(pending BE-04)* |
+| GET | `/api/sections` | any user | query: `department_id`. Returns `[{id, name, department_id, student_count}]` by name. Lets the frontend offer "pick a section" and show section names *(PHP backend only)* |
+| GET | `/api/teachers` | any user | query: `department_id`; admins also `unlinked=true` (no account linked yet). Returns `[{id, name, department_id}]` by name; admins also get `user_id` (`null` until an admin links an account) *(PHP backend only)* |
 
 Room object: `{id, name, capacity, building}`. `capacity` is `null` when unknown (rooms created by a timetable import); the makeup solver never uses such a room. Course object: `{id, code, title, credit_hours, department_id}`.
+
+### Admin: the users screen *(PHP backend only)*
+
+| Method | URL | Who | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/admin/users` | admin | query: `role`, `department_id`, `unlinked=true` (teachers and HODs with no teacher record: the ones to link; admins never have one), `skip`, `limit` (`X-Total-Count`). Users by name: the user object plus `email`, `email_verified`, `is_active` |
+| PUT | `/api/admin/users/{id}` | admin | body: any of `{role, teacher_id, department_id}`; only the fields sent change. `role` is `teacher`, `hod` or `admin`; `teacher_id` links the account to a teacher record (`null` unlinks), which fills `teacher_id` in `/api/auth/me`. `400` your own role, a student account (they can't get a staff role or a teacher record), a HOD without a department, a student's department that doesn't match their section's, unknown department or teacher; `404` user missing; `409` that teacher record is linked to another account |
 
 ## 7. Timetable (`timetable.py`)
 
