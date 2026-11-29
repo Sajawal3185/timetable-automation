@@ -1311,11 +1311,6 @@ body.dash-page {
   border-radius: 20px;
 }
 
-/* Review uploads: not linked yet (its page is not merged), so no hover */
-.dash-page .soon { cursor: default; }
-.dash-page .dash-side a.soon:hover,
-.dash-page .dash-links .nl.soon:hover { color: white; background: none; }
-
 
 /* ----- Top links only where the whole bar fits on one line (measured with
    the inner-page names); below that the side menu is the menu. The admin bar
@@ -1798,4 +1793,51 @@ body.tt-page {
 
 @media (max-width: 600px) {
   .tt-page .tt-slot { grid-template-columns: 1fr; }
+}
+/* ---------- Student uploads and review (pastpapers, lecture, review-uploads) ---------- */
+.status-tag {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.status-pending  { background: #fef3c7; color: #92400e; }
+.status-approved { background: #dcfce7; color: #166534; }
+.status-rejected { background: #fee2e2; color: #991b1b; }
+
+.mine { margin: 8px 0 28px; }
+.mine h2 { margin: 0 0 12px; color: var(--navy); }
+.paper-card .review-note { color: #991b1b; }
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.review-reason {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+}
+.review-card.decided { opacity: 0.6; }
+.review-instructor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 0.9rem;
+}
+.review-instructor input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
 }

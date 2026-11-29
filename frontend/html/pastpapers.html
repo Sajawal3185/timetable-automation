@@ -52,7 +52,7 @@
       <h2>Upload a Past Paper</h2>
       <p>Share your midterm or final exam paper with other students.</p>
       <button type="button" class="btn solid" id="toggleUpload">
-        + Upload a Paper (demo only)
+        + Upload a Paper
       </button>
     </div>
 
@@ -64,10 +64,10 @@
       <h2>Submit Your Paper</h2>
 
       <p class="rules">
-        Upload a real midterm or final paper in PDF or image format
-        (JPG, JPEG, PNG, WEBP). You can upload up to 10 files,
-        with a maximum size of 10 MB per file. 
+        Upload a real exam paper as PDF, an image (JPG, PNG) or a Word file
+        (DOC, DOCX). Up to 10 files at once, at most 20 MB each.
       </p>
+      <p class="rules" id="uploadNote"></p>
 
       <div class="upload-grid">
         <label>
@@ -78,6 +78,11 @@
         <label>
           Subject *
           <select id="uSubject" required></select>
+        </label>
+
+        <label>
+          Semester *
+          <select id="uSemester" required></select>
         </label>
 
         <label>
@@ -95,18 +100,29 @@
           <input
             type="file"
             id="uFile"
-            accept=".pdf,.jpg,.jpeg,.png,.webp"
+            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
             multiple
             required
           >
+        </label>
+
+        <label id="uInstructorLabel">
+          Instructor (optional)
+          <input type="text" id="uInstructor" maxlength="100" placeholder="e.g. Dr. Ahmed Raza">
         </label>
       </div>
 
       <p class="form-msg" id="uMsg"></p>
 
-      <button type="submit" class="btn solid">Submit (demo)</button>
+      <button type="submit" class="btn solid">Submit</button>
       <button type="button" class="btn dark" id="cancelUpload">Cancel</button>
     </form>
+
+    <!-- The logged-in user's own uploads, with their review status -->
+    <section class="mine" id="mine" hidden>
+      <h2>My uploads</h2>
+      <div class="papers-grid" id="mineList"></div>
+    </section>
 
     <!-- Messages and past paper results -->
     <p class="note" id="note"></p>
@@ -130,6 +146,8 @@
   </footer>
 
   <script src="../js/common.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/archive.js"></script>
   <script src="../js/pastpaper.js"></script>
 
 </body>

@@ -9,6 +9,7 @@
 
   window.NUML = window.NUML || {};
   const NUML = window.NUML;
+  NUML.API_BASE = API_BASE;   // archive.js needs it for file downloads (blobs, not JSON)
 
   NUML.getToken = () => localStorage.getItem(TOKEN_KEY);
   NUML.setToken = (t) => localStorage.setItem(TOKEN_KEY, t);

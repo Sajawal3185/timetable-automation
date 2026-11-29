@@ -1,348 +1,44 @@
+/* ==========================================================================
+   lecture.js  -  lecture.html. Needs common.js, api.js, archive.js first.
+
+   Filters: department -> subject (course) -> year, plus a title search.
+   GET /api/lecture-materials?course_id= loads the approved lectures of a
+   subject once; year and title are filtered here in the page.
+   Upload: POST /api/lecture-materials. Anyone logged in may upload; a
+   student's lecture waits for an HOD or admin to approve it ("My uploads").
+   ========================================================================== */
 const $ = id => document.getElementById(id);
 const thisYear = new Date().getFullYear();
 const FIRST_YEAR = 2018;
+const MAX_MB = 20;
 
-// ---------- Departments ----------
-const DEPARTMENTS = [
-  { code: "SE", name: "Software Engineering" },
-  { code: "AI", name: "Artificial Intelligence" },
-  { code: "CS", name: "Computer Science" },
-  { code: "IT", name: "Information Technology" }
-];
+let catalog = null;
+let loaded = [];   // approved lectures of the chosen subject
 
-// ---------- Subjects ----------
-const SUBJECTS = [];
+const deptOptions = () => catalog.departments.map(d => ({ value: d.id, label: d.name }));
+const courseOptions = deptId => catalog.coursesOf(deptId).map(c => ({ value: c.id, label: c.code + " - " + c.title }));
 
-function addSubjects(dept, list) {
-  list.forEach(name => {
-    SUBJECTS.push({ dept, name });
-  });
-}
-
-// ---------- Software Engineering ----------
-addSubjects("SE", [
-  "Application of Information and Communication Technology",
-  "Programming Fundamentals",
-  "Calculus and Analytical Geometry",
-  "Discrete Structures",
-  "Object Oriented Programming",
-  "Software Engineering",
-  "Data Structure and Algorithms",
-  "Linear Algebra",
-  "Operating Systems",
-  "Software Design & Architecture",
-  "Formal Methods in SE",
-  "Database Systems",
-  "Business Process Engineering",
-  "Software Requirements Engineering",
-  "Probability & Statistics",
-  "Software Construction & Development",
-  "Artificial Intelligence",
-  "Human Computer Interaction",
-  "Computer Networks",
-  "Visual Programming",
-  "Information Security",
-  "Software Quality Engineering",
-  "Web Engineering",
-  "Mobile App Development",
-  "Software Re-Engineering",
-  "Software Project Management",
-  "Operation Research",
-  "Game Development",
-  "Software Process Improvement",
-  "Web Engineering II",
-  "Applied Physics",
-  "Functional English",
-  "Islamic Studies",
-  "Ideology and Constitution of Pakistan",
-  "Expository Writing",
-  "Introduction to Psychology",
-  "Technical & Business Writing",
-  "Professional Practices",
-  "Entrepreneurship",
-  "Social Service",
-  "Accounting Fundamentals"
-]);
-
-// ---------- Computer Science ----------
-addSubjects("CS", [
-  "Application of Information and Communication Technology",
-  "Programming Fundamentals",
-  "Math-I",
-  "Calculus and Analytical Geometry",
-  "Discrete Structures",
-  "Object Oriented Programming",
-  "Math-II",
-  "Digital Logic Design",
-  "Data Structures",
-  "Database System",
-  "Linear Algebra",
-  "Artificial Intelligence",
-  "Software Engineering",
-  "Computer Organization and Assembly Language",
-  "Web Technology",
-  "Computer Architecture",
-  "Analysis of Algorithms",
-  "Multi Variable Calculus",
-  "Statistics and Probability",
-  "Operating System",
-  "Web Engineering",
-  "Theory of Automata",
-  "Computer Networks",
-  "Numerical Analysis",
-  "Advanced Programming (VP)",
-  "Advanced Database Management System",
-  "HCI and Computer Graphics",
-  "Compiler Construction",
-  "Parallel and Distributed Computing",
-  "Software Testing and Quality Assurance",
-  "Mobile Application Development",
-  "Cloud Computing",
-  "Information Security",
-  "Functional English",
-  "Islamic Studies",
-  "Applied Physics",
-  "Pakistan Studies",
-  "Expository Writing",
-  "Civics and Community Engagement",
-  "Ideology and Constitution of Pakistan",
-  "Digital Marketing",
-  "Fehm-e-Quran I",
-  "Professional Practices",
-  "Technology Entrepreneurship",
-  "Fehm-e-Quran II",
-  "Technical and Business Writing",
-  "Foreign Language",
-  "Financial Management"
-]);
-
-// ---------- Artificial Intelligence ----------
-addSubjects("AI", [
-  "Application of Information and Communication Technology",
-  "Programming Fundamentals",
-  "Functional English",
-  "Applied Physics",
-  "Islamic Studies",
-  "Discrete Structures",
-  "Math-I",
-  "Object Oriented Programming",
-  "Calculus and Analytical Geometry",
-  "Digital Logic Design",
-  "Expository Writing",
-  "Civics and Community Engagement",
-  "Ideology and Constitution of Pakistan",
-  "Math-II",
-  "Data Structures",
-  "Programming for Artificial Intelligence",
-  "Professional Practices",
-  "Statistics and Probability",
-  "Multivariable Calculus",
-  "Computer Networks",
-  "Digital Marketing",
-  "Advanced Statistics",
-  "Analysis of Algorithms",
-  "Artificial Intelligence",
-  "Database Systems",
-  "Linear Algebra",
-  "Artificial Neural Network",
-  "Software Engineering",
-  "Machine Learning",
-  "Knowledge Representation & Reasoning",
-  "Computer Organization & Assembly Language",
-  "Accounting Fundamentals",
-  "Operating System",
-  "Computer Vision",
-  "Natural Language Processing",
-  "Data Mining",
-  "Technical and Business Writing",
-  "Parallel & Distributed Computing",
-  "HCI & Computer Graphics",
-  "Theory of Automata",
-  "Fuzzy Systems",
-  "Reinforcement Learning",
-  "Technology Entrepreneurship",
-  "Information Security"
-]);
-
-// ---------- Information Technology ----------
-addSubjects("IT", [
-  "Programming Fundamentals",
-  "Application of Information and Communication Technology",
-  "Islamic Studies",
-  "Applied Physics",
-  "Functional English",
-  "Human Resource Management",
-  "Expository Writing",
-  "Object Oriented Programming",
-  "Discrete Structures",
-  "Software Engineering",
-  "Calculus & Analytical Geometry",
-  "Pakistan Studies",
-  "Introduction to Psychology",
-  "Data Structures",
-  "Linear Algebra",
-  "Enterprise System",
-  "Professional Practices",
-  "Computer Networks",
-  "Ideology and Constitution of Pakistan",
-  "Database Systems",
-  "Operating Systems",
-  "Software Requirement Engineering",
-  "Multivariable Calculus",
-  "Entrepreneurship",
-  "Civics and Community Engagement",
-  "System & Network Administration",
-  "Database Administration & Management",
-  "Digital Logic Design",
-  "Analysis of Algorithm",
-  "Information Security",
-  "Digital Marketing",
-  "Technical & Business Writing",
-  "IT Infrastructure",
-  "Artificial Intelligence",
-  "Web Technologies",
-  "Probability & Statistics",
-  "Mobile Application Development",
-  "Software Project Management",
-  "Parallel & Distributed Computing",
-  "Computer Organization & Assembly Language",
-  "Virtual Systems and Services",
-  "Cyber Security",
-  "Fundamentals of DevOps",
-  "Foreign Language"
-]);
-
-// ---------- Demo Records ----------
-const lectures = [
-  {
-    id: 1,
-    dept: "SE",
-    subjectName: "Data Structure and Algorithms",
-    title: "Trees and Graphs",
-    year: 2024,
-    fileName: "dsa-trees.pdf",
-    fileUrl: "../lectures/dsa-trees.pdf",
-    status: "approved"
-  },
-  {
-    id: 2,
-    dept: "SE",
-    subjectName: "Data Structure and Algorithms",
-    title: "Stacks and Queues",
-    year: 2023,
-    fileName: "dsa-stacks.pdf",
-    fileUrl: "../lectures/dsa-stacks.pdf",
-    status: "approved"
-  },
-  {
-    id: 3,
-    dept: "SE",
-    subjectName: "Operating Systems",
-    title: "Process Scheduling",
-    year: 2024,
-    fileName: "os-scheduling.pdf",
-    fileUrl: "../lectures/os-scheduling.pdf",
-    status: "approved"
-  }
-];
-
-// ---------- Dropdown Helpers ----------
-function fill(select, items, placeholder) {
-  select.replaceChildren();
-
-  const first = new Option(placeholder, "");
-  first.disabled = true;
-  first.selected = true;
-  select.add(first);
-
-  items.forEach(item => {
-    select.add(new Option(item.label, String(item.value)));
-  });
-
-  select.value = "";
-}
-
-function lock(control, locked) {
-  control.disabled = locked;
-  control.classList.toggle("locked", locked);
-}
-
-// ---------- Department Options ----------
-function getDepartmentOptions() {
-  return DEPARTMENTS.map(dept => ({
-    value: dept.code,
-    label: dept.name
-  }));
-}
-
-// ---------- Subject Options ----------
-function getSubjectOptions(dept) {
-  return SUBJECTS
-    .filter(subject => subject.dept === dept)
-    .map(subject => ({
-      value: subject.name,
-      label: subject.name
-    }));
-}
-
-// ---------- Approved Lectures ----------
-function approvedFor(dept, subjectName) {
-  return lectures.filter(lecture =>
-    lecture.status === "approved" &&
-    lecture.dept === dept &&
-    lecture.subjectName === subjectName
-  );
-}
-
-// ---------- Search Lecture Year Options ----------
-function getYearOptions(dept, subjectName) {
-  return [...new Set(approvedFor(dept, subjectName).map(l => l.year))]
-    .sort((a, b) => b - a)
-    .map(y => ({ value: y, label: String(y) }));
-}
-
-// ---------- Upload Lecture Year Options ----------
-function getUploadYearOptions() {
-  const years = [];
-
-  for (let year = thisYear; year >= FIRST_YEAR; year--) {
-    years.push({
-      value: year,
-      label: String(year)
-    });
-  }
-
-  return years;
-}
+/* Uploads store the year as the term ("2024"); older rows may say "Fall 2024". */
+const yearOf = lecture => {
+  const m = String(lecture.term || lecture.created_at || "").match(/(19|20)\d{2}/);
+  return m ? Number(m[0]) : null;
+};
 
 // ---------- Title Search ----------
 function normalizeWord(word) {
   let result = word.toLowerCase();
-
   if (result.length > 4 && result.endsWith("ies")) {
     result = result.slice(0, -3) + "y";
-  } else if (
-    result.length > 4 &&
-    /(ches|shes|xes|zes|ses|sses)$/.test(result)
-  ) {
+  } else if (result.length > 4 && /(ches|shes|xes|zes|ses|sses)$/.test(result)) {
     result = result.slice(0, -2);
-  } else if (
-    result.length > 3 &&
-    result.endsWith("s") &&
-    !result.endsWith("ss")
-  ) {
+  } else if (result.length > 3 && result.endsWith("s") && !result.endsWith("ss")) {
     result = result.slice(0, -1);
   }
-
   return result;
 }
 
 function normalizeTitle(value) {
-  const commonWords = [
-    "and", "the", "of", "a", "an",
-    "for", "to", "in", "on", "with"
-  ];
-
+  const commonWords = ["and", "the", "of", "a", "an", "for", "to", "in", "on", "with"];
   return String(value || "")
     .toLowerCase()
     .replace(/&/g, " and ")
@@ -354,303 +50,237 @@ function normalizeTitle(value) {
 
 function titleMatches(lectureTitle, searchText) {
   const searchWords = normalizeTitle(searchText);
-
-  if (searchWords.length === 0) {
-    return true;
-  }
-
+  if (searchWords.length === 0) return true;
   const titleWords = normalizeTitle(lectureTitle);
-
   return searchWords.every(searchWord =>
-    titleWords.some(titleWord =>
-      titleWord === searchWord ||
-      titleWord.startsWith(searchWord)
-    )
+    titleWords.some(titleWord => titleWord === searchWord || titleWord.startsWith(searchWord))
   );
 }
 
-// ---------- Filter Initial State ----------
+// ---------- Filters ----------
 function initFilters() {
-  fill($("fDept"), getDepartmentOptions(), "Choose Department");
-  fill($("fSubject"), [], "Choose Subject");
-  fill($("fYear"), [], "Choose Year");
-
+  NUML.fillSelect($("fDept"), deptOptions(), "Choose Department");
+  NUML.fillSelect($("fSubject"), [], "Choose Subject");
+  NUML.fillSelect($("fYear"), [], "Choose Year");
   $("fTitle").value = "";
-
-  lock($("fDept"), false);
-  lock($("fSubject"), true);
-  lock($("fYear"), true);
-  lock($("fTitle"), true);
+  NUML.lockSelect($("fSubject"), true);
+  NUML.lockSelect($("fYear"), true);
+  NUML.lockSelect($("fTitle"), true);
 }
 
-// ---------- Display Lectures ----------
-function showLectures() {
-  const dept = $("fDept").value;
-  const subjectName = $("fSubject").value;
-  const year = $("fYear").value;
-  const titleFilter = $("fTitle").value.trim();
-
-  const list = $("list");
-  list.replaceChildren();
-
-  if (!dept || !subjectName || !year) {
-    $("hint").hidden = false;
-    $("empty").hidden = true;
-    return;
-  }
-
-  $("hint").hidden = true;
-
-  const results = approvedFor(dept, subjectName).filter(lecture =>
-    String(lecture.year) === year &&
-    titleMatches(lecture.title, titleFilter)
-  );
-
-  results.forEach(lecture => {
-    const card = document.createElement("article");
-    card.className = "paper-card";
-
-    const title = document.createElement("h3");
-    title.textContent = lecture.title;
-
-    const course = document.createElement("p");
-    course.textContent = lecture.subjectName;
-
-    const yearLine = document.createElement("p");
-    yearLine.textContent = `Year: ${lecture.year}`;
-
-    const fileName = document.createElement("p");
-    fileName.textContent = lecture.fileName;
-
-    const actions = document.createElement("div");
-    actions.className = "actions";
-
-    const view = document.createElement("a");
-    view.href = lecture.fileUrl;
-    view.target = "_blank";
-    view.rel = "noopener noreferrer";
-    view.className = "btn";
-    view.textContent = "View Slides";
-
-    const download = document.createElement("a");
-    download.href = lecture.fileUrl;
-    download.download = lecture.fileName;
-    download.className = "btn solid";
-    download.textContent = "Download";
-
-    actions.append(view, download);
-
-    card.append(
-      title,
-      course,
-      yearLine,
-      fileName,
-      actions
-    );
-
-    list.append(card);
-  });
-
-  $("empty").hidden = results.length > 0;
-}
-
-// ---------- Filter Event Listeners ----------
 function setupFilters() {
   $("fDept").addEventListener("change", () => {
-    const dept = $("fDept").value;
-
-    fill($("fSubject"), getSubjectOptions(dept), "Choose Subject");
-    fill($("fYear"), [], "Choose Year");
-
+    NUML.fillSelect($("fSubject"), courseOptions($("fDept").value), "Choose Subject");
+    NUML.fillSelect($("fYear"), [], "Choose Year");
     $("fTitle").value = "";
-
-    lock($("fSubject"), !dept);
-    lock($("fYear"), true);
-    lock($("fTitle"), true);
-
+    loaded = [];
+    NUML.lockSelect($("fSubject"), false);
+    NUML.lockSelect($("fYear"), true);
+    NUML.lockSelect($("fTitle"), true);
     showLectures();
   });
 
-  $("fSubject").addEventListener("change", () => {
-    const dept = $("fDept").value;
-    const subjectName = $("fSubject").value;
-
-    const years = getYearOptions(dept, subjectName);
-    const hasLectures = approvedFor(dept, subjectName).length > 0;
-
-    fill($("fYear"), years, "Choose Year");
-
+  let loadNo = 0;   // only the newest subject's answer counts (answers can arrive out of order)
+  $("fSubject").addEventListener("change", async () => {
+    const mine = ++loadNo;
     $("fTitle").value = "";
-
-    lock($("fYear"), !subjectName);
-    lock($("fTitle"), true);
-
-    $("hint").textContent = hasLectures
+    NUML.lockSelect($("fTitle"), true);
+    let rows;
+    try {
+      rows = await NUML.api("/api/lecture-materials?" + new URLSearchParams({ course_id: $("fSubject").value, limit: 200 }));
+    } catch (err) {
+      rows = [];
+      $("hint").textContent = NUML.errorText(err);
+    }
+    if (mine !== loadNo) return;
+    loaded = rows;
+    const yearsWithLectures = [...new Set(loaded.map(yearOf).filter(Boolean))].sort((a, b) => b - a);
+    NUML.fillSelect($("fYear"), yearsWithLectures.map(y => ({ value: y, label: String(y) })), "Choose Year");
+    NUML.lockSelect($("fYear"), loaded.length === 0);
+    $("hint").textContent = loaded.length
       ? "Choose a year. You can also search by lecture title."
       : "No lectures uploaded for this subject yet.";
     $("hint").hidden = false;
-
     showLectures();
   });
 
   $("fYear").addEventListener("change", () => {
     $("fTitle").value = "";
-
-    lock($("fTitle"), !$("fYear").value);
-
+    NUML.lockSelect($("fTitle"), !$("fYear").value);
     showLectures();
   });
 
   $("fTitle").addEventListener("input", showLectures);
 }
 
-// ---------- Upload Form Initial State ----------
-function initUploadSelects() {
-  fill($("uDept"), getDepartmentOptions(), "Choose Department");
+// ---------- Results ----------
+function lectureCard(lecture) {
+  const card = document.createElement("article");
+  card.className = "paper-card";
 
-  fill(
-    $("uSubject"),
-    SUBJECTS.map((subject, index) => ({
-      value: index,
-      label: `${subject.dept} - ${subject.name}`
-    })),
-    "Choose Subject"
-  );
+  const title = document.createElement("h3");
+  title.textContent = lecture.title;
+  const course = document.createElement("p");
+  course.textContent = catalog.courseLabel(lecture.course_id);
+  const meta = document.createElement("p");
+  meta.textContent = [lecture.instructor_name, yearOf(lecture) ? "Year: " + yearOf(lecture) : ""].filter(Boolean).join(" · ");
+  const fileName = document.createElement("p");
+  fileName.textContent = lecture.original_filename + (lecture.file_size ? " (" + NUML.fileSize(lecture.file_size) + ")" : "");
 
-  fill($("uYear"), getUploadYearOptions(), "Choose Year");
+  const path = "/api/lecture-materials/" + lecture.id + "/download";
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  const view = document.createElement("button");
+  view.type = "button";
+  view.className = "btn";
+  view.textContent = "View Slides";
+  view.addEventListener("click", () => NUML.openFile(path, lecture.original_filename, "view"));
+  const download = document.createElement("button");
+  download.type = "button";
+  download.className = "btn solid";
+  download.textContent = "Download";
+  download.addEventListener("click", () => NUML.openFile(path, lecture.original_filename, "download"));
+  actions.append(view, download);
 
-  // All upload fields remain editable.
-  lock($("uDept"), false);
-  lock($("uSubject"), false);
-  lock($("uYear"), false);
-
-  $("uTitle").disabled = false;
-  $("uFile").disabled = false;
+  card.append(title, course, meta, fileName, actions);
+  return card;
 }
 
-// ---------- Upload Form ----------
+function showLectures() {
+  const year = $("fYear").value;
+  const list = $("list");
+  list.replaceChildren();
+  $("empty").hidden = true;
+
+  if (!$("fSubject").value || !year) {
+    $("hint").hidden = false;
+    return;
+  }
+  $("hint").hidden = true;
+
+  const results = loaded.filter(l => String(yearOf(l)) === year && titleMatches(l.title, $("fTitle").value.trim()));
+  results.forEach(l => list.append(lectureCard(l)));
+  $("empty").hidden = results.length > 0;
+}
+
+// ---------- Upload ----------
+function uploadYears() {
+  const list = [];
+  for (let y = thisYear; y >= FIRST_YEAR; y--) list.push({ value: y, label: String(y) });
+  return list;
+}
+
+function initUploadSelects() {
+  NUML.fillSelect($("uDept"), deptOptions(), "Choose Department");
+  NUML.fillSelect($("uSubject"), [], "Choose Subject");
+  NUML.fillSelect($("uYear"), uploadYears(), "Choose Year");
+  NUML.lockSelect($("uSubject"), true);
+}
+
 function setupUpload() {
   const form = $("uploadForm");
   const message = $("uMsg");
+  const me = NUML.getUser();
+  const role = me ? me.role : "student";
+  const types = NUML.fileTypes("lectures", me);   // students: no old .doc/.ppt (backend rule)
+  $("uFile").accept = types.accept;
+
+  // A teacher's upload is always filed under their own name (backend rule).
+  $("uInstructorLabel").hidden = role === "teacher";
+  $("uInstructor").required = role === "student";
+  $("uploadNote").textContent = NUML.isReviewed(me)
+    ? "An HOD or admin checks every student upload before it appears for everyone. You can follow it under \"My uploads\"."
+    : "Your upload is published right away.";
 
   initUploadSelects();
-
+  $("uDept").addEventListener("change", () => {
+    NUML.fillSelect($("uSubject"), courseOptions($("uDept").value), "Choose Subject");
+    NUML.lockSelect($("uSubject"), false);
+  });
   $("toggleUpload").addEventListener("click", () => {
     form.hidden = !form.hidden;
     message.textContent = "";
     message.className = "form-msg";
   });
-
   $("cancelUpload").addEventListener("click", () => {
     form.reset();
     initUploadSelects();
-
     form.hidden = true;
     message.textContent = "";
     message.className = "form-msg";
   });
 
-  form.addEventListener("submit", event => {
+  form.addEventListener("submit", async event => {
     event.preventDefault();
-
-    const dept = $("uDept").value;
-    const subjectValue = $("uSubject").value;
+    const courseId = $("uSubject").value;
     const title = $("uTitle").value.trim();
-    const year = Number($("uYear").value);
+    const year = $("uYear").value;
+    const instructor = $("uInstructor").value.trim();
     const file = $("uFile").files[0];
+    message.className = "form-msg error";
 
-    message.textContent = "";
-    message.className = "form-msg";
-
-    // Check all required fields.
-    if (
-      !dept ||
-      subjectValue === "" ||
-      !title ||
-      !year ||
-      !file
-    ) {
+    if (!courseId || !title || !year || !file || (role === "student" && !instructor)) {
       message.textContent = "Please fill in all fields.";
-      message.classList.add("error");
+      return;
+    }
+    if (!types.ok(file.name)) {
+      message.textContent = `Only ${types.label} files are allowed.`;
+      return;
+    }
+    if (file.size > MAX_MB * 1024 * 1024) {
+      message.textContent = `Maximum file size is ${MAX_MB} MB.`;
       return;
     }
 
-    // Find selected subject.
-    const subjectIndex = Number(subjectValue);
-    const selectedSubject = SUBJECTS[subjectIndex];
-
-    if (!selectedSubject) {
-      message.textContent = "Please select a valid subject.";
-      message.classList.add("error");
-      return;
+    const submit = form.querySelector("button[type=submit]");
+    submit.disabled = true;
+    message.className = "form-msg";
+    message.textContent = "Uploading...";
+    try {
+      const lecture = await NUML.upload("/api/lecture-materials", {
+        course_id: courseId,
+        title,
+        material_type: "slides",
+        term: year,
+        instructor_name: instructor
+      }, file);
+      message.className = "form-msg ok";
+      message.textContent = lecture.status === "pending"
+        ? "Thank you! Your lecture was sent for review. It appears here once an HOD or admin approves it."
+        : "Uploaded.";
+      form.reset();
+      initUploadSelects();
+      if (String(lecture.course_id) === $("fSubject").value) $("fSubject").dispatchEvent(new Event("change"));
+    } catch (err) {
+      message.className = "form-msg error";
+      message.textContent = NUML.errorText(err);
+    } finally {
+      submit.disabled = false;
+      refreshMine();
     }
-
-    // Check department and subject match.
-    if (selectedSubject.dept !== dept) {
-      message.textContent =
-        "Please select a subject belonging to the chosen department.";
-      message.classList.add("error");
-      return;
-    }
-
-    const subjectName = selectedSubject.name;
-
-    // Check year.
-    if (
-      !Number.isInteger(year) ||
-      year < FIRST_YEAR ||
-      year > thisYear
-    ) {
-      message.textContent =
-        `Please select a year from ${FIRST_YEAR} to ${thisYear}.`;
-      message.classList.add("error");
-      return;
-    }
-
-    // Check file type.
-    if (!/\.(pdf|ppt|pptx)$/i.test(file.name)) {
-      message.textContent =
-        "Only PDF, PPT and PPTX files are allowed.";
-      message.classList.add("error");
-      return;
-    }
-
-    // Check file size.
-    if (file.size > 20 * 1024 * 1024) {
-      message.textContent =
-        "Maximum file size is 20 MB.";
-      message.classList.add("error");
-      return;
-    }
-
-    // Demo upload only.
-    lectures.push({
-      id: Date.now(),
-      dept,
-      subjectName,
-      title,
-      year,
-      fileName: file.name,
-      fileUrl: URL.createObjectURL(file),
-      status: "pending"
-    });
-
-    message.textContent =
-      "Demo only: nothing was uploaded. Uploads will work once the backend is connected.";
-
-    message.classList.add("ok");
-
-    form.reset();
-    initUploadSelects();
   });
 }
 
-// ---------- Initialize ----------
-function initLectures() {
+function refreshMine() {
+  return NUML.renderMyUploads({
+    path: "/api/lecture-materials",
+    host: $("mineList"),
+    section: $("mine"),
+    what: "lecture",
+    describe: l => [l.instructor_name, l.term, l.original_filename].filter(Boolean).join(" · ")
+  });
+}
+
+// ---------- Start ----------
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    catalog = await NUML.catalog();
+  } catch (err) {
+    $("hint").textContent = "Subjects could not be loaded: " + NUML.errorText(err);
+    return;
+  }
   initFilters();
   setupFilters();
   setupUpload();
-  showLectures();
-}
-
-document.addEventListener("DOMContentLoaded", initLectures);
+  refreshMine();
+});
