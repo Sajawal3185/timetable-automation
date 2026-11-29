@@ -121,6 +121,37 @@ class GpaApiTest extends TestCase
         $this->assertEquals(3.0, $summary['cgpa']);   // (12 + 9 + 6) / 9
     }
 
+    public function test_saved_records_have_pythons_limits_so_summary_keeps_working(): void
+    {
+        foreach ([0, -3, 6.5, 'x'] as $credits) {   // a saved 0 used to break /summary with a 500
+            $this->record(self::A, 'Fall 2025', 'CS1', $credits, 'A')->assertStatus(422);
+        }
+        $this->record(self::A, str_repeat('t', 41), 'CS1', 3, 'A')->assertStatus(422);   // the column sizes:
+        $this->record(self::A, 'Fall 2025', str_repeat('c', 21), 3, 'A')->assertStatus(422);   // MySQL would 500
+        $this->as(self::A)->postJson('/api/gpa/records', ['term' => 'T', 'course_code' => 'C', 'credit_hours' => 3,
+            'grade' => 'A', 'course_title' => str_repeat('x', 151)])->assertStatus(422);
+        $this->record(self::A, 'Fall 2025', 'CS1', 6, 'A')->assertStatus(201);
+
+        $this->as(self::A)->getJson('/api/gpa/summary')->assertOk()->assertJsonPath('cgpa', 4);
+    }
+
+    public function test_calculate_has_pythons_limits(): void
+    {
+        $post = fn (array $json) => $this->as(self::A)->postJson('/api/gpa/calculate', $json);
+
+        $post(['terms' => [['term' => 'T1', 'courses' => []]]])->assertStatus(422);            // min 1 course
+        $post(['terms' => [$this->term('T1', [7, 'A'])]])->assertStatus(422);                    // credit_hours <= 6
+        $post(['terms' => array_fill(0, 21, $this->term('T', [3, 'A']))])->assertStatus(422);  // max 20 terms
+        $post(['terms' => [$this->term('T1', ...array_fill(0, 21, [3, 'A']))]])->assertStatus(422);   // max 20 courses
+        $post(['terms' => [$this->term('T1', [3, 'A'])], 'previous_cgpa' => 4.5, 'previous_credit_hours' => 10])->assertStatus(422);
+        $post(['terms' => [$this->term('T1', [3, 'A'])], 'previous_cgpa' => 3, 'previous_credit_hours' => -1])->assertStatus(422);
+    }
+
+    public function test_delete_with_a_non_numeric_id_is_not_a_crash(): void
+    {
+        $this->as(self::A)->deleteJson('/api/gpa/records/abc')->assertNotFound();
+    }
+
     public function test_records_are_private_per_student(): void
     {
         $id = $this->record(self::A, 'T', 'C1', 3, 'A')->assertStatus(201)->json('id');

@@ -28,7 +28,7 @@ Route::middleware(['jwt'])->prefix('gpa')->group(function () {
     Route::post('calculate', [GpaController::class, 'calculate']);
     Route::get('records', [GpaController::class, 'records']);
     Route::post('records', [GpaController::class, 'addRecord']);
-    Route::delete('records/{recordId}', [GpaController::class, 'deleteRecord']);
+    Route::delete('records/{recordId}', [GpaController::class, 'deleteRecord'])->whereNumber('recordId');
     Route::get('summary', [GpaController::class, 'summary']);
 });
 

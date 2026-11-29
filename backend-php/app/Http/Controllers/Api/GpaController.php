@@ -36,17 +36,17 @@ class GpaController extends Controller
     /** Stateless calculator: nothing is saved. */
     public function calculate(Request $request): JsonResponse
     {
-        // VERIFY the limits against GpaRequest in backend/app/schemas/portal.py.
+        // The limits of GpaRequest / TermIn / CourseGradeIn in backend/app/schemas/portal.py.
         $data = $request->validate([
-            'terms' => ['required', 'array', 'min:1'],
-            'terms.*.term' => ['required', 'string'],
-            'terms.*.courses' => ['present', 'array'],
-            'terms.*.courses.*.credit_hours' => ['required', 'numeric'],
-            'terms.*.courses.*.grade' => ['required', 'string'],
-            'terms.*.courses.*.course_code' => ['nullable', 'string'],
-            'terms.*.courses.*.course_title' => ['nullable', 'string'],
-            'previous_cgpa' => ['nullable', 'numeric'],
-            'previous_credit_hours' => ['nullable', 'numeric'],
+            'terms' => ['required', 'array', 'min:1', 'max:20'],
+            'terms.*.term' => ['required', 'string', 'max:40'],
+            'terms.*.courses' => ['required', 'array', 'min:1', 'max:20'],
+            'terms.*.courses.*.credit_hours' => ['required', 'numeric', 'gt:0', 'max:6'],
+            'terms.*.courses.*.grade' => ['required', 'string', 'max:3'],
+            'terms.*.courses.*.course_code' => ['nullable', 'string', 'max:20'],
+            'terms.*.courses.*.course_title' => ['nullable', 'string', 'max:150'],
+            'previous_cgpa' => ['nullable', 'numeric', 'between:0,4'],
+            'previous_credit_hours' => ['nullable', 'numeric', 'min:0'],
             'repeat_policy' => ['sometimes', 'in:all,latest,best'],
         ]);
 
@@ -81,13 +81,15 @@ class GpaController extends Controller
 
     public function addRecord(Request $request): JsonResponse
     {
-        // VERIFY the limits against GradeRecordIn in backend/app/schemas/portal.py.
+        // The limits of GradeRecordIn in backend/app/schemas/portal.py, which are also
+        // the column sizes. credit_hours > 0 matters: a saved 0 would make every later
+        // /summary for this student fail.
         $data = $request->validate([
-            'term' => ['required', 'string'],
-            'course_code' => ['required', 'string'],
-            'course_title' => ['nullable', 'string'],
-            'credit_hours' => ['required', 'numeric'],
-            'grade' => ['required', 'string'],
+            'term' => ['required', 'string', 'max:40'],
+            'course_code' => ['required', 'string', 'max:20'],
+            'course_title' => ['nullable', 'string', 'max:150'],
+            'credit_hours' => ['required', 'numeric', 'gt:0', 'max:6'],
+            'grade' => ['required', 'string', 'max:3'],
         ]);
 
         try {

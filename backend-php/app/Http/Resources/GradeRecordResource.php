@@ -5,7 +5,7 @@ namespace App\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** GradeRecordOut. VERIFY the field list against backend/app/schemas/portal.py. */
+/** GradeRecordOut in backend/app/schemas/portal.py (same fields, same order). */
 class GradeRecordResource extends JsonResource
 {
     public function toArray(Request $request): array

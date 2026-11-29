@@ -133,7 +133,7 @@ final class GpaCalculator
     private static function validateCredit(?float $creditHours): void
     {
         if ($creditHours === null || $creditHours <= 0) {
-            // VERIFY: Python prints repr(): None, 0.0, -3.0
+            // Like Python repr(): None, 0.0, -3.0
             $shown = $creditHours === null ? 'None' : (floor($creditHours) == $creditHours ? number_format($creditHours, 1, '.', '') : (string) $creditHours);
             throw new InvalidArgumentException("credit_hours must be greater than 0, got $shown");
         }
