@@ -129,11 +129,32 @@ class SoftwareApiTest extends TestCase
     {
         $sid = $this->as('teacher')->postJson('/api/software-resources', self::SW)->json('id');
 
-        foreach (['name', 'category', 'download_url'] as $field) {
+        foreach (['name', 'download_url'] as $field) {
             $this->as('teacher')->putJson("/api/software-resources/$sid", [$field => null])->assertStatus(422);
         }
         $this->as('teacher')->putJson("/api/software-resources/$sid", ['instructions' => null])
             ->assertOk()->assertJsonPath('instructions', null);
+        // category is optional, as in Python's SoftwareUpdate: null clears it
+        $this->as('teacher')->putJson("/api/software-resources/$sid", ['category' => null])
+            ->assertOk()->assertJsonPath('category', null);
+    }
+
+    public function test_category_is_optional(): void
+    {
+        $this->as('teacher')->postJson('/api/software-resources', ['name' => 'Git', 'download_url' => 'https://git-scm.com'])
+            ->assertStatus(201)->assertJsonPath('category', null);
+    }
+
+    public function test_lengths_match_the_columns(): void
+    {
+        // MySQL would refuse these with a 500; the API must say 422 first.
+        foreach ([['name' => str_repeat('n', 121)], ['category' => str_repeat('c', 51)],
+            ['download_url' => 'https://x.org/'.str_repeat('p', 487)], ['download_url' => 'http://']] as $bad) {
+            $this->as('teacher')->postJson('/api/software-resources', $this->sw($bad))->assertStatus(422);
+        }
+        $this->as('teacher')->postJson('/api/software-resources', $this->sw([
+            'name' => str_repeat('n', 120), 'category' => str_repeat('c', 50), 'download_url' => 'https://x.org/'.str_repeat('p', 486),
+        ]))->assertStatus(201);
     }
 
     public function test_paging_limits(): void

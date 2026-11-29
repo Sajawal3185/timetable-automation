@@ -101,10 +101,12 @@ class SoftwareResourceController extends Controller
             }
         };
 
+        // Lengths are the columns' (software_resources migration), as in SoftwareIn;
+        // a longer value would be a 500 from MySQL instead of a 422.
         return [
-            'name' => [...$req, 'string', 'max:255'],
-            'category' => [...$req, 'string', 'max:255'],
-            'download_url' => [...$req, 'string', 'max:2000', $httpUrl],
+            'name' => [...$req, 'string', 'max:120'],
+            'category' => ['nullable', 'string', 'max:50'],   // optional in Python, and can be cleared
+            'download_url' => [...$req, 'string', 'min:8', 'max:500', $httpUrl],
             'description' => ['nullable', 'string'],
             'instructions' => ['nullable', 'string'],
             'course_id' => ['nullable', 'integer'],
