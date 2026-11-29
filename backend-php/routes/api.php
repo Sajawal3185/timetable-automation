@@ -10,7 +10,9 @@
 |   Route::post('/rooms', [RoomController::class, 'store'])->middleware('role:hod,admin'); // these roles only
 */
 
+use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\EventController;
 use App\Http\Controllers\Api\ExamPaperController;
 use App\Http\Controllers\Api\GpaController;
 use App\Http\Controllers\Api\HealthController;
@@ -18,11 +20,14 @@ use App\Http\Controllers\Api\LectureMaterialController;
 use App\Http\Controllers\Api\MakeupController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\RoomController;
+use App\Http\Controllers\Api\SignupController;
+use App\Http\Controllers\Api\SoftwareResourceController;
 use App\Http\Controllers\Api\SwapController;
 use App\Http\Controllers\Api\TimetableController;
 use App\Support\Roles;
 use Illuminate\Support\Facades\Route;
 
+// --- GPA / CGPA (routers/gpa.py): any logged-in user, own records only ---------
 Route::middleware(['jwt'])->prefix('gpa')->group(function () {
     Route::get('grade-scale', [GpaController::class, 'gradeScale']);
     Route::post('calculate', [GpaController::class, 'calculate']);
@@ -30,6 +35,12 @@ Route::middleware(['jwt'])->prefix('gpa')->group(function () {
     Route::post('records', [GpaController::class, 'addRecord']);
     Route::delete('records/{recordId}', [GpaController::class, 'deleteRecord'])->whereNumber('recordId');
     Route::get('summary', [GpaController::class, 'summary']);
+});
+
+// --- admin: the users screen (new in PHP, not in FastAPI) ---------------------
+Route::prefix('admin')->controller(AdminUserController::class)->middleware('role:'.Roles::ADMIN)->group(function () {
+    Route::get('/users', 'index');
+    Route::put('/users/{userId}', 'update')->whereNumber('userId');
 });
 
 // --- auth (routers/auth.py) ---------------------------------------------------
@@ -44,6 +55,26 @@ Route::prefix('auth')->controller(AuthController::class)->group(function () {
     Route::post('/activate', 'activate')->middleware('throttle:auth');
     Route::get('/me', 'me')->middleware('jwt');
     Route::post('/users', 'createUser')->middleware('role:admin');
+});
+
+// --- events (routers/events.py) -----------------------------------------------
+Route::prefix('events')->controller(EventController::class)->group(function () {
+    Route::get('/', 'index')->middleware('jwt');
+    Route::get('/{eventId}', 'show')->whereNumber('eventId')->middleware('jwt');
+    Route::post('/', 'store')->middleware('role:'.Roles::list(Roles::ADMINS));
+    Route::put('/{eventId}', 'update')->whereNumber('eventId')->middleware('role:'.Roles::list(Roles::ADMINS));
+    Route::delete('/{eventId}', 'destroy')->whereNumber('eventId')->middleware('role:'.Roles::list(Roles::ADMINS));
+});
+
+// --- signup and forgot password (#93's routers/signup.py), all public ------------
+// Per-email limits live in EmailCodes: one code a minute, 5 tries per code.
+Route::prefix('auth')->controller(SignupController::class)->group(function () {
+    Route::get('/signup-options', 'options');
+    Route::post('/signup', 'signup');
+    Route::post('/verify-email', 'verify');
+    Route::post('/resend-code', 'resend');
+    Route::post('/forgot-password', 'forgot');
+    Route::post('/reset-password', 'reset');
 });
 
 // --- exam papers (routers/exams.py) -------------------------------------------
@@ -92,6 +123,17 @@ Route::controller(RoomController::class)->group(function () {
     Route::put('/rooms/{roomId}', 'update')->whereNumber('roomId')->middleware('role:'.Roles::list(Roles::ADMINS));
     Route::get('/departments', 'departments')->middleware('jwt');
     Route::get('/courses', 'courses')->middleware('jwt');
+    Route::get('/sections', 'sections')->middleware('jwt');   // new in PHP
+    Route::get('/teachers', 'teachers')->middleware('jwt');   // new in PHP
+});
+
+// --- software resources (routers/software.py) --------------------------------
+Route::prefix('software-resources')->controller(SoftwareResourceController::class)->group(function () {
+    Route::get('/', 'index')->middleware('jwt');
+    Route::get('/{itemId}', 'show')->whereNumber('itemId')->middleware('jwt');
+    Route::post('/', 'store')->middleware('role:'.Roles::list(Roles::STAFF));
+    Route::put('/{itemId}', 'update')->whereNumber('itemId')->middleware('role:'.Roles::list(Roles::STAFF));
+    Route::delete('/{itemId}', 'destroy')->whereNumber('itemId')->middleware('role:'.Roles::list(Roles::STAFF));
 });
 
 // --- swaps (routers/swaps.py) ------------------------------------------------
