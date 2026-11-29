@@ -96,8 +96,9 @@ not the docs, and these need backend changes before real mode works:
 4. `swap_service.py` and `conflict_checker.py` use `entry.day`; the model
    column is `day_of_week`. `conflict_checker` reads
    `scheduler_rules.HARD_CONFLICT_TYPES`, which does not exist.
-5. No `/api/sections` or `/api/teachers` endpoint, so sections and teachers are
-   shown as `Section #id` / `Teacher #id`.
+5. FastAPI has no `/api/sections` or `/api/teachers` endpoint, so there sections
+   and teachers are shown as `Section #id` / `Teacher #id`. The PHP backend has
+   both (and mock mode answers them), so names are shown.
 6. `POST /api/swap-requests` is teacher-only, so an HOD cannot request a swap.
 7. A swap exchanges the times of two existing classes; there is no "move to a
    new day/time/room" request.

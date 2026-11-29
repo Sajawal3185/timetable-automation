@@ -2,8 +2,8 @@
    tt-makeup.js  -  makeup.html (teacher, hod).
 
    1. "Section and course" comes from the teacher's own timetable, because
-      POST /api/makeup/find-slots needs section_id + course_id + teacher_id
-      and there is no /api/sections endpoint to list sections by name.
+      POST /api/makeup/find-slots needs section_id + course_id + teacher_id,
+      and a teacher may only book for sections they teach.
    2. find-slots returns clash-free (day, start, end) slots, each with a
       recommended room and fallback rooms. The room list per slot is a
       <select> so the teacher can take a fallback.
