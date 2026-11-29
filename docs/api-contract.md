@@ -152,9 +152,9 @@ PDF (PHP backend): each page is one sheet. It must be a PDF saved from Excel or 
 | GET | `/api/exam-papers` | any user | query: `course_id`, `term`, `exam_type`, `year`, `q`, `skip`, `limit`; *(PHP)* `mine=true`, `status` (see below). Approved papers only by default |
 | GET | `/api/exam-papers/{id}` | any user | |
 | GET | `/api/exam-papers/{id}/download` | any user | returns the file as an attachment |
-| DELETE | `/api/exam-papers/{id}` | uploader, hod, admin | 204 |
-| POST | `/api/exam-papers/{id}/approve` | hod of the course's department, admin *(PHP)* | makes a pending or rejected paper public. `403` another department's HOD, `409` already approved |
-| POST | `/api/exam-papers/{id}/reject` | hod of the course's department, admin *(PHP)* | body `{note?}` (max 300). `409` not pending |
+| DELETE | `/api/exam-papers/{id}` | uploader, hod, admin | 204. *(PHP)* A pending or rejected paper is a `404` for anyone who can't see it (section 8) |
+| POST | `/api/exam-papers/{id}/approve` | hod of the course's department, admin *(PHP)* | optional body `{instructor_name?}` (max 100) to correct the name a student typed. Makes a pending or rejected paper public. `404` first, then `422`; `403` another department's HOD, `409` already approved |
+| POST | `/api/exam-papers/{id}/reject` | hod of the course's department, admin *(PHP)* | body `{note?}` (max 300). `409` not pending: an approved paper can't be un-published with a reason, only deleted (on purpose: once public, people may have it already) |
 
 Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, original_filename, file_size, uploaded_by, created_at}`; *(PHP)* plus `status` (`pending/approved/rejected`), `review_note`, `reviewed_at`.
 
@@ -162,9 +162,10 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 
 **Student uploads and review** *(PHP backend only; exam papers and lecture materials)*:
 - Anyone logged in may upload. A **student's** upload, and a teacher's whose account is not linked to a teacher record yet, starts as `status: "pending"`. Other staff uploads are `approved` at once. Rows from before this feature are `approved`.
-- **One reviewer decides:** an admin, or the HOD of the course's department. `approve` makes it public; `reject` keeps it hidden with an optional `note`. The uploader gets a notification (`upload_approved` / `upload_rejected`, the note included). The reviewers get `upload_pending` when something is waiting.
+- **One reviewer decides:** an admin, or the HOD of the course's department. `approve` makes it public; `reject` keeps it hidden with an optional `note`. The uploader gets a notification (`upload_approved` / `upload_rejected`, the note included). The reviewers get `upload_pending` when something is waiting (if that fails, the upload still succeeds and the error is logged). Two reviewers deciding at once: the second gets `409`.
 - **Who sees what:** lists and `by-course` show approved rows only. `?mine=true` lists your own uploads in every status (add `status=` to narrow it). `?status=pending` (or `rejected`) is the review queue, for HODs (their department's courses only) and admins; anyone else gets `403`. A pending or rejected item is a `404` for anyone except its uploader and its reviewers.
-- **Upload limit:** 30 uploads an hour per student account, 200 for staff (`429` with `Retry-After`).
+- **Upload limit:** 30 uploads an hour for whoever is reviewed (students, unlinked teachers), 200 for other staff (`429` with `Retry-After`).
+- **File types for reviewed uploaders:** `.pdf .png .jpg .jpeg .docx` for papers, plus `.pptx` for lectures. Old `.doc` / `.ppt` (can carry macros), `.zip` and `.txt` are staff-only, since a reviewer has to download every file.
 
 **Upload checks** (exam papers and lecture materials): the extension must be allowed (`400 File type .xyz not allowed`), the file must not be empty (`400 Uploaded file is empty`) or over the size limit (`413`), and the file's real content must match its extension, so a text file renamed `.pdf` is refused with `400 File content does not look like a real .pdf file`. A `.txt` file is accepted if it has no NUL bytes, or if it starts with a UTF-16 BOM. Downloads are always sent as attachments, never shown in the page.
 
@@ -177,7 +178,7 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 | GET | `/api/lecture-materials/by-course/{course_id}` | any user | `{course_id, course_code, course_title, instructors: [{instructor_name, materials: [...]}]}` |
 | GET | `/api/lecture-materials/{id}` | any user | |
 | GET | `/api/lecture-materials/{id}/download` | any user | returns the file as an attachment |
-| DELETE | `/api/lecture-materials/{id}` | uploader, hod, admin | 204 |
+| DELETE | `/api/lecture-materials/{id}` | uploader, hod, admin | 204. *(PHP)* `404` for a hidden one, as for exam papers |
 | POST | `/api/lecture-materials/{id}/approve` | hod of the course's department, admin *(PHP)* | as for exam papers |
 | POST | `/api/lecture-materials/{id}/reject` | hod of the course's department, admin *(PHP)* | body `{note?}`, as for exam papers |
 

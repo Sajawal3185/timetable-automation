@@ -7,6 +7,10 @@ use App\Models\Department;
 use App\Models\ExamPaper;
 use App\Models\Notification;
 use App\Models\User;
+use App\Services\UploadReview;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\Files;
@@ -103,22 +107,26 @@ class UploadReviewTest extends TestCase
 
     public function test_rows_from_before_the_feature_are_approved(): void
     {
-        $this->paper('teacher');
-        $id = ExamPaper::first()->id;
-        ExamPaper::whereKey($id)->update(['status' => ExamPaper::APPROVED]);   // what the column default gives old rows
+        // a row written the old way, without the status column: the column default decides
+        $id = DB::table('exam_papers')->insertGetId([
+            'course_id' => $this->c1->id, 'title' => 'Old paper', 'term' => 'Fall 2024', 'exam_type' => 'final',
+            'file_path' => 'exam_papers/old.pdf', 'original_filename' => 'old.pdf', 'content_type' => 'application/pdf',
+            'file_size' => 10, 'uploaded_by' => $this->people['teacher']->id, 'created_at' => now(),
+        ]);
 
         $this->assertSame('approved', ExamPaper::find($id)->status);
-        $this->assertCount(1, $this->titles('student', '/api/exam-papers'));
+        $this->assertSame(['Old paper'], $this->titles('student', '/api/exam-papers'));
     }
 
     // ------------------------------------------------------------ reviewing
 
     public function test_the_departments_hod_approves_and_the_student_is_told(): void
     {
+        // made before the upload, so "not other HODs" below could fail
+        $otherHod = User::factory()->role('hod')->create(['department_id' => Department::factory()->create()->id]);
         $id = $this->paper('student', ['title' => 'Student paper'])->json('id');
 
         // the reviewers were told: every admin and the course department's HOD (not other HODs)
-        $otherHod = User::factory()->role('hod')->create(['department_id' => Department::factory()->create()->id]);
         $told = Notification::where('type', 'upload_pending')->pluck('user_id')->sort()->values()->all();
         $this->assertSame(collect([$this->people['admin']->id, $this->people['hod']->id])->sort()->values()->all(), $told);
         $this->assertStringContainsString('"Student paper" (CS101) by Student', Notification::where('type', 'upload_pending')->first()->message);
@@ -216,5 +224,124 @@ class UploadReviewTest extends TestCase
         $this->paper('student')->assertStatus(429);
         // per account, not per address (all these requests share one): staff get 200 an hour
         $this->paper('teacher')->assertCreated()->assertHeader('X-RateLimit-Limit', '200')->assertHeader('X-RateLimit-Remaining', '198');
+
+        // an unlinked teacher is reviewed (D2), so they get the low limit too; so does a "Student" with a capital S
+        $this->asUser(User::factory()->role('teacher')->create());
+        $this->post('/api/exam-papers', ['course_id' => $this->c1->id, 'title' => 't', 'term' => 'Fall 2025', 'exam_type' => 'final',
+            'file' => Files::upload('p.pdf', Files::pdf())], self::JSON)->assertCreated()->assertHeader('X-RateLimit-Limit', '30');
+        $this->asUser(User::factory()->create(['role' => 'Student']));
+        $this->post('/api/exam-papers', ['course_id' => $this->c1->id, 'title' => 't', 'term' => 'Fall 2025', 'exam_type' => 'final',
+            'file' => Files::upload('p.pdf', Files::pdf())], self::JSON)->assertCreated()->assertHeader('X-RateLimit-Limit', '30');
+    }
+
+    // ------------------------------------------------------------ added after review (#126)
+
+    public function test_another_departments_hod_cannot_open_or_delete_a_pending_upload(): void
+    {
+        $id = $this->paper('student')->json('id');
+        $otherHod = User::factory()->role('hod')->create(['department_id' => Department::factory()->create()->id]);
+
+        $this->asUser($otherHod);
+        $this->getJson("/api/exam-papers/$id")->assertNotFound();
+        $this->get("/api/exam-papers/$id/download", self::JSON)->assertNotFound();
+        $this->deleteJson("/api/exam-papers/$id")->assertNotFound();   // not 403: it does not exist for them
+        $this->actAs('teacher');
+        $this->deleteJson("/api/exam-papers/$id")->assertNotFound();
+        $this->assertNotNull(ExamPaper::find($id));
+
+        // an approved one is as before: any HOD or admin may delete it
+        $this->actAs('admin');
+        $this->postJson("/api/exam-papers/$id/approve")->assertOk();
+        $this->asUser($otherHod);
+        $this->deleteJson("/api/exam-papers/$id")->assertNoContent();
+    }
+
+    public function test_mine_lists_only_your_own_uploads(): void
+    {
+        $this->paper('student', ['title' => 'Mine']);
+        $this->paper('teacher', ['title' => 'Teacher paper']);
+        $this->asUser(User::factory()->role('student')->create());
+        $this->post('/api/exam-papers', ['course_id' => $this->c1->id, 'title' => 'Someone else', 'term' => 'Fall 2025', 'exam_type' => 'final',
+            'file' => Files::upload('p.pdf', Files::pdf())], self::JSON)->assertCreated();
+
+        $this->assertSame(['Mine'], $this->titles('student', '/api/exam-papers?mine=true'));
+        $this->assertSame(['Teacher paper'], $this->titles('teacher', '/api/exam-papers?mine=1'));
+    }
+
+    public function test_an_unlinked_teachers_lecture_waits(): void
+    {
+        $this->asUser(User::factory()->role('teacher')->create(['name' => 'New Teacher']));
+        $this->post('/api/lecture-materials', ['course_id' => $this->c1->id, 'title' => 'Week 2', 'material_type' => 'slides',
+            'file' => Files::upload('week2.pdf', Files::pdf())], self::JSON)
+            ->assertCreated()->assertJsonPath('status', 'pending')->assertJsonPath('instructor_name', 'New Teacher');
+    }
+
+    public function test_a_second_decision_on_the_same_upload_is_a_conflict(): void
+    {
+        $id = $this->paper('student')->json('id');
+
+        $this->actAs('hod');
+        $this->postJson("/api/exam-papers/$id/reject", ['note' => 'Wrong course'])->assertOk();
+        $this->actAs('admin');   // a second reviewer who still had the old page open
+        $this->postJson("/api/exam-papers/$id/reject", ['note' => 'Blurry'])->assertStatus(409)
+            ->assertExactJson(['detail' => 'This exam paper is already rejected']);
+        $this->assertSame('Wrong course', ExamPaper::find($id)->review_note);
+        $this->assertSame(1, Notification::where('user_id', $this->people['student']->id)->count());   // told once
+    }
+
+    public function test_a_long_title_and_note_fit_in_the_notification(): void
+    {
+        $title = str_repeat('T', 200);   // the longest title allowed
+        $note = str_repeat('n', UploadReview::NOTE_MAX);
+        $id = $this->paper('student', ['title' => $title])->json('id');
+
+        $this->actAs('admin');
+        $this->postJson("/api/exam-papers/$id/reject", ['note' => $note])->assertOk();
+        $message = Notification::where('user_id', $this->people['student']->id)->sole()->message;
+        $this->assertStringContainsString($title, $message);
+        $this->assertStringEndsWith("Reason: $note", $message);
+    }
+
+    public function test_a_reviewer_may_correct_the_instructor_name_on_approve(): void
+    {
+        $id = $this->material('student', ['instructor_name' => 'dr ahmed'])->json('id');
+
+        $this->actAs('hod');
+        $this->postJson("/api/lecture-materials/$id/approve", ['instructor_name' => str_repeat('x', 101)])->assertStatus(422);
+        $this->postJson("/api/lecture-materials/$id/approve", ['instructor_name' => '  Dr. Ahmed Raza '])->assertOk()
+            ->assertJsonPath('status', 'approved')->assertJsonPath('instructor_name', 'Dr. Ahmed Raza');
+
+        $other = $this->material('student', ['instructor_name' => 'Dr. Teacher'])->json('id');
+        $this->actAs('hod');
+        $this->postJson("/api/lecture-materials/$other/approve")->assertOk()->assertJsonPath('instructor_name', 'Dr. Teacher');   // kept
+    }
+
+    public function test_a_missing_upload_is_a_404_before_a_bad_note_is_a_422(): void
+    {
+        $this->actAs('admin');
+        $this->postJson('/api/exam-papers/999/reject', ['note' => str_repeat('x', 301)])->assertNotFound();
+        $this->postJson('/api/lecture-materials/999/approve', ['instructor_name' => str_repeat('x', 101)])->assertNotFound();
+    }
+
+    public function test_reviewed_uploaders_may_send_safe_file_types_only(): void
+    {
+        $this->paper('student', ['file' => Files::upload('old.doc', Files::ole())])->assertStatus(400)
+            ->assertExactJson(['detail' => "File type .doc not allowed. Allowed: ['.docx', '.jpeg', '.jpg', '.pdf', '.png']"]);
+        $this->material('student', ['file' => Files::upload('slides.ppt', Files::ole())])->assertStatus(400);
+        $this->material('student', ['file' => Files::upload('slides.pptx', Files::pptx())])->assertCreated();
+
+        // staff keep the full list
+        $this->paper('teacher', ['file' => Files::upload('old.doc', Files::ole())])->assertCreated();
+        $this->material('teacher', ['file' => Files::upload('slides.ppt', Files::ole())])->assertCreated();
+    }
+
+    public function test_a_failed_reviewer_notification_does_not_fail_the_upload(): void
+    {
+        Log::spy();
+        Schema::drop('notifications');   // telling the reviewers will throw
+
+        $this->paper('student', ['title' => 'Still saved'])->assertCreated()->assertJsonPath('status', 'pending');
+        $this->assertSame(1, ExamPaper::where('title', 'Still saved')->count());
+        Log::shouldHaveReceived('error')->withArgs(fn ($msg) => $msg === 'Upload review: reviewers not notified')->once();
     }
 }

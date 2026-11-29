@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Http\Middleware\AuthenticateJwt;
 use App\Http\Middleware\RequireRoles;
 use App\Services\Security;
+use App\Services\UploadReview;
 use App\Support\ClientIp;
 use App\Support\DbTls;
 use App\Support\Identifiers;
@@ -76,12 +77,12 @@ class AppServiceProvider extends ServiceProvider
         // login and activate use this one limiter, so they share one budget.
         // Over a limit: 429 {"detail": "Too Many Attempts."} plus Retry-After.
         // Uploads (exam papers + lecture materials share it): students may upload now,
-        // so a few accounts can't fill the storage. Per account; staff get more room.
+        // so a few accounts can't fill the storage. Per account. Whoever is reviewed
+        // (students, unlinked teachers) gets 30 an hour, other staff 200 (UploadReview).
         RateLimiter::for('uploads', function (Request $request) {
             $user = $request->user();
-            $perHour = $user && $user->role !== 'student' ? 200 : 30;
 
-            return Limit::perHour($perHour)->by('uploads:'.($user?->id ?? ClientIp::of($request)));
+            return Limit::perHour(UploadReview::hourlyLimit($user))->by('uploads:'.($user?->id ?? ClientIp::of($request)));
         });
 
         RateLimiter::for('auth', function (Request $request) {

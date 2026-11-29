@@ -26,6 +26,19 @@ abstract class TestCase extends BaseTestCase
 {
     use RefreshDatabase;
 
+    /**
+     * A backstop for phpunit.xml's UPLOAD_DISK=local: a cached config (config:cache)
+     * ignores phpunit.xml, and then tests would upload to the real bucket. Stop instead.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        if (config('timetable.uploads.disk') !== 'local') {
+            $this->fail('Tests must upload to the local disk, not "'.config('timetable.uploads.disk').'". Run php artisan config:clear.');
+        }
+    }
+
     /** Create a user with this role (plus any columns) and log in as them. */
     protected function asRole(string $role, array $attributes = []): User
     {

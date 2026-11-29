@@ -44,7 +44,7 @@ class LectureMaterialController extends Controller
             abort(422, 'instructor_name is required: whose lecture is this?');
         }
         $status = UploadReview::initialStatus($user);   // a student's upload waits for review
-        $saved = FileStorage::save($request->file('file'), self::FOLDER, FileStorage::MATERIAL_EXTENSIONS);
+        $saved = FileStorage::save($request->file('file'), self::FOLDER, UploadReview::allowedExtensions(FileStorage::MATERIAL_EXTENSIONS, $status));
 
         $term = Text::strip($data['term'] ?? null);
         try {
@@ -76,18 +76,19 @@ class LectureMaterialController extends Controller
     /** HOD of the course's department or an admin: make a pending (or rejected) material public. */
     public function approve(Request $request, int $materialId): LectureMaterialResource
     {
-        $material = $this->find($materialId);
+        $material = $this->find($materialId);   // 404 before 422
+        $data = $request->validate(['instructor_name' => ['nullable', 'string', 'max:100']]);   // a reviewer may correct it
 
-        return new LectureMaterialResource(UploadReview::decide($material, $request->user(), true, null, 'lecture material')->refresh());
+        return new LectureMaterialResource(UploadReview::decide($material, $request->user(), true, null, 'lecture material', $data['instructor_name'] ?? null));
     }
 
     /** HOD of the course's department or an admin: refuse a pending material, with an optional note. */
     public function reject(Request $request, int $materialId): LectureMaterialResource
     {
+        $material = $this->find($materialId);   // 404 before 422
         $data = $request->validate(['note' => ['nullable', 'string', 'max:'.UploadReview::NOTE_MAX]]);
-        $material = $this->find($materialId);
 
-        return new LectureMaterialResource(UploadReview::decide($material, $request->user(), false, $data['note'] ?? null, 'lecture material')->refresh());
+        return new LectureMaterialResource(UploadReview::decide($material, $request->user(), false, $data['note'] ?? null, 'lecture material'));
     }
 
     /** Newest first. Filters: course_id, instructor_name (part of it), material_type, term, q (title or description). */
@@ -168,7 +169,7 @@ class LectureMaterialController extends Controller
 
     public function destroy(Request $request, int $materialId): Response
     {
-        $material = $this->find($materialId);
+        $material = $this->findVisible($request, $materialId);   // hidden rows are a 404 here too
         if (! ArchiveAccess::canDelete($request->user(), $material->uploaded_by)) {
             abort(403, 'Only the uploader or an admin/HOD can delete this material');
         }
@@ -184,14 +185,9 @@ class LectureMaterialController extends Controller
         return LectureMaterial::find($materialId) ?? abort(404, 'Material not found');
     }
 
-    /** A pending or rejected material is a 404 to anyone but its uploader and reviewers. */
+    /** A pending or rejected one is a 404 to anyone but its uploader and reviewers (UploadReview). */
     private function findVisible(Request $request, int $materialId): LectureMaterial
     {
-        $material = $this->find($materialId);
-        if (! UploadReview::canSee($request->user(), $material)) {
-            abort(404, 'Material not found');
-        }
-
-        return $material;
+        return UploadReview::findVisible(LectureMaterial::class, $materialId, $request->user(), 'Material not found');
     }
 }
