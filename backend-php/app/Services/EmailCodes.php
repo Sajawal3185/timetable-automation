@@ -111,6 +111,7 @@ final class EmailCodes
         $tookATry = self::isLocked($row, $now) ? 0 : EmailCode::whereKey($row->id)
             ->where('attempts', '<', self::MAX_ATTEMPTS)->increment('attempts');
         if ($tookATry === 0) {
+            self::lock($row->id, $now);   // heals a 5th try whose own lock() never ran
             throw new ApiException(429, self::TOO_MANY);
         }
 
@@ -124,10 +125,23 @@ final class EmailCodes
         if ((int) EmailCode::whereKey($row->id)->value('attempts') < self::MAX_ATTEMPTS) {
             throw new ApiException(400, self::WRONG_CODE);
         }
-        // The 5th wrong try. whereNull: only the first of several parallel requests sets it.
-        EmailCode::whereKey($row->id)->whereNull('locked_until')
-            ->update(['locked_until' => $now->copy()->addMinutes(self::LOCK_MINUTES)]);
+        self::lock($row->id, $now);   // the 5th wrong try
         throw new ApiException(429, self::TOO_MANY);
+    }
+
+    /**
+     * Starts the hour's lock on a row with 5 wrong tries, unless it has one. Safe
+     * to repeat: whereNull lets only the first caller set it. check() also runs it
+     * whenever it finds 5 tries and no lock, so a request that died between its
+     * count and its lock (review of #128) can't leave the email refusing codes
+     * with no lock that ever ends. (issue() can't heal it: it runs inside the
+     * caller's transaction, which its 429 rolls back. It stops refusing anyway
+     * once the last code is ATTEMPT_WINDOW_MINUTES old.)
+     */
+    private static function lock(int $id, Carbon $now): void
+    {
+        EmailCode::whereKey($id)->whereNull('locked_until')->where('attempts', '>=', self::MAX_ATTEMPTS)
+            ->update(['locked_until' => $now->copy()->addMinutes(self::LOCK_MINUTES)]);
     }
 
     /** True while an email's 5 wrong tries keep it locked. */

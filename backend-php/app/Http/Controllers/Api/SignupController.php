@@ -18,6 +18,8 @@ use App\Services\EmailSender;
 use App\Services\Security;
 use App\Support\Identifiers;
 use App\Support\Roles;
+use Illuminate\Database\DetectsConcurrencyErrors;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -37,6 +39,8 @@ use Illuminate\Support\Facades\Log;
  */
 class SignupController extends Controller
 {
+    use DetectsConcurrencyErrors;
+
     /** One local part (no space, no second @), then the domain. */
     private const EMAIL_SHAPE = '/^[^@\s]+@([a-z0-9.-]+)$/D';
 
@@ -113,7 +117,13 @@ class SignupController extends Controller
                 PendingSignup::where('email', $email)->delete();
                 PendingSignup::create($pending);
             });
-        } catch (UniqueConstraintViolationException) {   // two signups for one email at the same moment
+        } catch (QueryException $e) {
+            // Two signups for one email at the same moment: the unique indexes on
+            // pending_signups.email and email_codes (email, purpose) turn the second
+            // away, or MySQL picks it as a deadlock victim. Anything else is a bug.
+            if (! $e instanceof UniqueConstraintViolationException && ! $this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
             abort(409, 'A signup for this email is already in progress.');
         }
 
@@ -200,6 +210,12 @@ class SignupController extends Controller
                 // email failing (503, already logged). The answer stays the same; anything
                 // else is a bug and must surface.
                 if (! in_array($e->status, [429, 503], true)) {
+                    throw $e;
+                }
+            } catch (QueryException $e) {
+                // Two first requests at the same moment: the unique index on email_codes
+                // (email, purpose) lets one insert; the other's code is being sent already.
+                if (! $e instanceof UniqueConstraintViolationException && ! $this->causedByConcurrencyError($e)) {
                     throw $e;
                 }
             }

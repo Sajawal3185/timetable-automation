@@ -296,6 +296,43 @@ class SignupApiTest extends TestCase
         $this->assertSame(5, EmailCode::sole()->attempts);   // not overwritten
     }
 
+    public function test_five_tries_with_no_lock_heal_into_a_lock(): void
+    {
+        // a request died between counting the 5th wrong try and writing its lock
+        $this->postJson('/api/auth/signup', $this->staffBody());
+        EmailCode::query()->update(['attempts' => 5]);
+
+        $this->verify(self::STAFF)->assertStatus(429);
+        $this->assertEqualsWithDelta(now('UTC')->addHour()->getTimestamp(), EmailCode::sole()->locked_until->getTimestamp(), 5);
+
+        $this->travel(61)->minutes();   // so it ends like any other lock
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
+        $this->verify(self::STAFF)->assertOk();
+    }
+
+    public function test_two_first_forgot_requests_at_once_both_get_202(): void
+    {
+        $this->member();
+        // The other request inserts its code row just before this one does.
+        EmailCode::creating(function (EmailCode $code) {
+            DB::table('email_codes')->insert([...$code->getAttributes(), 'code_hash' => str_repeat('0', 64)]);
+        });
+
+        $this->postJson('/api/auth/forgot-password', ['identifier' => self::STUDENT])->assertStatus(202)
+            ->assertExactJson(['detail' => 'If that account exists, we sent a code to its email.']);
+        $this->assertSame([], $this->outbox);   // the other request is the one sending
+    }
+
+    public function test_two_first_signups_at_once_get_409_not_500(): void
+    {
+        EmailCode::creating(function (EmailCode $code) {
+            DB::table('email_codes')->insert([...$code->getAttributes(), 'code_hash' => str_repeat('0', 64)]);
+        });
+
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(409)
+            ->assertExactJson(['detail' => 'A signup for this email is already in progress.']);
+    }
+
     public function test_tries_below_five_are_forgotten_an_hour_after_the_last_code(): void
     {
         $this->postJson('/api/auth/signup', $this->staffBody());
