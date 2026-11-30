@@ -154,7 +154,10 @@ class SignupController extends Controller
                 return $user->fresh();
             });
         } catch (UniqueConstraintViolationException) {
-            abort(409, self::ALREADY_REGISTERED);
+            // Another verify won the race; the unique indexes on email, identifier
+            // and roll_number turned this one away. Say which.
+            abort(409, $pending->roll_number !== null && $this->rollTaken($pending->roll_number)
+                ? self::ROLL_TAKEN : self::ALREADY_REGISTERED);
         }
 
         return $this->loggedIn($user);

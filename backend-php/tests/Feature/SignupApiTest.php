@@ -10,6 +10,7 @@ use App\Models\Section;
 use App\Models\User;
 use App\Services\EmailSender;
 use App\Services\Security;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -250,6 +251,19 @@ class SignupApiTest extends TestCase
         $this->verify(self::STAFF, $bad)->assertStatus(429);
         // even the right code is refused once the limit is reached
         $this->verify(self::STAFF, $good)->assertStatus(429)->assertExactJson(['detail' => 'Too many attempts. Try again later.']);
+
+        // locked for an hour from the 5th wrong try; later tries don't count or move it
+        $row = EmailCode::sole();
+        $this->assertSame(5, $row->attempts);
+        $this->assertEqualsWithDelta(now('UTC')->addHour()->getTimestamp(), $row->locked_until->getTimestamp(), 5);
+    }
+
+    public function test_the_right_code_works_on_the_last_try(): void
+    {
+        $this->postJson('/api/auth/signup', $this->staffBody());
+        EmailCode::query()->update(['attempts' => 4]);   // 4 wrong tries so far
+
+        $this->verify(self::STAFF)->assertOk();
     }
 
     public function test_wrong_tries_carry_over_to_a_new_code_for_an_hour(): void
@@ -264,18 +278,66 @@ class SignupApiTest extends TestCase
         $this->makeOlder(EmailCode::class, 61, self::STAFF);
         $this->postJson('/api/auth/resend-code', ['email' => self::STAFF])->assertStatus(202);
         $this->verify(self::STAFF, $bad())->assertStatus(400);
-        $this->verify(self::STAFF, $bad())->assertStatus(429);
+        $this->verify(self::STAFF, $bad())->assertStatus(429);   // the 5th: locked
+    }
 
-        $this->makeOlder(EmailCode::class, 61, self::STAFF);
-        $this->makeOlder(PendingSignup::class, 61, self::STAFF);
-        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
-        $this->verify(self::STAFF)->assertStatus(429);   // even the right code: locked
+    public function test_tries_below_five_are_forgotten_an_hour_after_the_last_code(): void
+    {
+        $this->postJson('/api/auth/signup', $this->staffBody());
+        $bad = $this->lastCode(self::STAFF) !== '000000' ? '000000' : '111111';
+        for ($i = 0; $i < 4; $i++) {
+            $this->verify(self::STAFF, $bad)->assertStatus(400);
+        }
 
-        // an hour after the last code, the next code starts again from 0 tries
-        $this->makeOlder(EmailCode::class, 61 * 60, self::STAFF);
-        $this->makeOlder(PendingSignup::class, 61, self::STAFF);
+        $this->travel(61)->minutes();
         $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
+        $this->assertSame(0, EmailCode::sole()->attempts);
+    }
+
+    public function test_no_code_is_sent_while_locked_and_the_lock_ends_on_time(): void
+    {
+        $this->postJson('/api/auth/signup', $this->staffBody());
+        $bad = $this->lastCode(self::STAFF) !== '000000' ? '000000' : '111111';
+        for ($i = 0; $i < 5; $i++) {
+            $this->verify(self::STAFF, $bad);
+        }
+        $sent = count($this->outbox);
+        $locked = ['detail' => 'Too many attempts. Try again later.'];
+
+        // Someone keeps asking for new codes for this email: refused, nothing sent,
+        // and the lock does not move (it used to restart with every new code).
+        $this->travel(2)->minutes();
+        $this->postJson('/api/auth/resend-code', ['email' => self::STAFF])->assertStatus(429)->assertExactJson($locked);
+        $this->travel(57)->minutes();   // 59 minutes after the 5th wrong try
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(429)->assertExactJson($locked);
+        $this->assertCount($sent, $this->outbox);
+        $this->assertSame(1, PendingSignup::count());   // the refused signup changed nothing
+
+        $this->travel(2)->minutes();    // the hour is over: a fresh start
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
+        $this->assertSame([0, null], [EmailCode::sole()->attempts, EmailCode::sole()->locked_until]);
         $this->verify(self::STAFF)->assertOk();
+    }
+
+    public function test_forgot_password_sends_nothing_while_locked(): void
+    {
+        $this->member();
+        $this->postJson('/api/auth/forgot-password', ['identifier' => self::STUDENT]);
+        $bad = $this->lastCode(self::STUDENT) !== '000000' ? '000000' : '111111';
+        $body = ['identifier' => self::STUDENT, 'code' => $bad, 'new_password' => 'brand-new-pass'];
+        for ($i = 0; $i < 5; $i++) {
+            $this->postJson('/api/auth/reset-password', $body);
+        }
+        $this->outbox = [];
+
+        $this->travel(2)->minutes();
+        $this->postJson('/api/auth/forgot-password', ['identifier' => self::STUDENT])->assertStatus(202)
+            ->assertExactJson(['detail' => 'If that account exists, we sent a code to its email.']);   // the same answer
+        $this->assertSame([], $this->outbox);
+
+        $this->travel(60)->minutes();
+        $this->postJson('/api/auth/forgot-password', ['identifier' => self::STUDENT])->assertStatus(202);
+        $this->postJson('/api/auth/reset-password', [...$body, 'code' => $this->lastCode(self::STUDENT)])->assertOk();
     }
 
     public function test_a_roll_number_with_an_account_gets_409(): void
@@ -284,10 +346,23 @@ class SignupApiTest extends TestCase
         $owner = User::factory()->role('student')->create(['roll_number' => 'se-9244330']);
         $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(409)->assertExactJson(['detail' => $taken]);
 
+        // trimmed (a pasted no-break space too) and lowercased before the check
+        $this->postJson('/api/auth/signup', $this->studentBody(['roll_number' => " SE-9244330\u{00A0}"]))->assertStatus(409);
+
         // a roster student's identifier is their roll number
         $owner->forceFill(['roll_number' => null, 'identifier' => 'se-9244330'])->save();
         $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(409);
         $this->assertSame([], $this->outbox);
+    }
+
+    public function test_the_database_allows_one_account_per_roll_number(): void
+    {
+        // what stops two verifies that both passed the check a moment apart
+        User::factory()->role('student')->create(['roll_number' => 'se-9244330']);
+        User::factory()->role('student')->count(2)->create(['roll_number' => null]);   // NULLs don't clash
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        User::factory()->role('student')->create(['roll_number' => 'se-9244330']);
     }
 
     public function test_a_roll_number_taken_between_signup_and_code_gets_409(): void
@@ -304,8 +379,9 @@ class SignupApiTest extends TestCase
         for ($i = 0; $i < 60; $i++) {
             $this->postJson('/api/auth/forgot-password', ['identifier' => "someone$i"])->assertStatus(202);
         }
-        $this->postJson('/api/auth/reset-password', ['identifier' => 'x', 'code' => '123456', 'new_password' => self::PASSWORD])
-            ->assertStatus(429);
+        $res = $this->postJson('/api/auth/reset-password', ['identifier' => 'x', 'code' => '123456', 'new_password' => self::PASSWORD])
+            ->assertStatus(429)->assertExactJson(['detail' => 'Too Many Attempts.']);   // {"detail"}, which the pages show
+        $this->assertGreaterThan(0, (int) $res->headers->get('Retry-After'));
         $this->getJson('/api/auth/signup-options')->assertOk();   // the dropdowns are not limited
     }
 
@@ -434,6 +510,20 @@ class SignupApiTest extends TestCase
             $this->postJson('/api/auth/forgot-password', ['identifier' => self::STUDENT])->assertStatus(202);
         }
         $this->assertCount(1, $this->outbox);
+    }
+
+    public function test_forgot_password_twice_in_a_minute_answers_the_same_for_everyone(): void
+    {
+        $this->member();
+        User::factory()->role('student')->create(['identifier' => 'se-111111', 'email' => null]);
+
+        foreach (['numl-f24-26789', 'nobody-here', 'se-111111'] as $who) {   // with email, unknown, no email
+            for ($i = 0; $i < 2; $i++) {   // the second is inside the one-a-minute limit
+                $this->postJson('/api/auth/forgot-password', ['identifier' => $who])->assertStatus(202)
+                    ->assertExactJson(['detail' => 'If that account exists, we sent a code to its email.']);
+            }
+        }
+        $this->assertSame([self::STUDENT], array_column($this->outbox, 'to'));
     }
 
     public function test_forgot_password_still_answers_202_if_the_email_fails(): void

@@ -22,6 +22,8 @@ class UpdateUserRequest extends FormRequest
             'department_id' => ['sometimes', 'nullable', new NotBlankInteger, 'integer'],
             // a new password for someone who can't use forgot-password (no email on the account)
             'password' => ['sometimes', 'required', 'string', 'min:8', new MaxBytes, new NoNulByte],
+            // a student's roll number, or null to free it (checked in the controller)
+            'roll_number' => ['sometimes', 'nullable', 'string', 'max:20'],
         ];
     }
 }

@@ -39,7 +39,7 @@ class AdminUsersApiTest extends TestCase
 
         $all = $this->getJson('/api/admin/users')->assertOk()->assertHeader('X-Total-Count', '4');
         $this->assertSame(['A Waiting', 'Admin', 'B Linked', 'C Student'], array_column($all->json(), 'name'));
-        $this->assertSame(['id', 'name', 'role', 'identifier', 'department_id', 'section_id', 'teacher_id', 'email', 'email_verified', 'is_active'],
+        $this->assertSame(['id', 'name', 'role', 'identifier', 'department_id', 'section_id', 'teacher_id', 'email', 'email_verified', 'is_active', 'roll_number'],
             array_keys($all->json(0)));
         $this->assertArrayNotHasKey('password_hash', $all->json(0));
 
@@ -278,5 +278,47 @@ class AdminUsersApiTest extends TestCase
 
         $this->asRole('hod', ['department_id' => $this->se->id]);
         $this->putJson("/api/admin/users/{$student->id}", ['password' => 'new-password-2'])->assertForbidden();
+    }
+
+    public function test_admin_cannot_set_the_password_of_an_account_with_email_or_of_an_admin(): void
+    {
+        $withEmail = User::factory()->role('teacher')->create(['email' => 'ali.khan@numl.edu.pk']);
+        $otherAdmin = User::factory()->role('admin')->create(['email' => null]);
+        $this->asUser($this->admin);
+
+        $this->putJson("/api/admin/users/{$withEmail->id}", ['password' => 'new-password-1'])->assertStatus(400)
+            ->assertExactJson(['detail' => 'This account has an email: its owner uses Forgot password']);
+        foreach ([$otherAdmin, $this->admin] as $admin) {
+            $this->putJson("/api/admin/users/{$admin->id}", ['password' => 'new-password-1'])->assertStatus(400)
+                ->assertExactJson(['detail' => "An admin's password can't be set here"]);
+        }
+        foreach ([$withEmail, $otherAdmin] as $user) {
+            $this->assertSame($user->password_hash, $user->fresh()->password_hash);   // unchanged
+        }
+    }
+
+    public function test_admin_corrects_or_frees_a_students_roll_number(): void
+    {
+        $squatter = User::factory()->role('student')->create(['roll_number' => 'se-9244330']);
+        $other = User::factory()->role('student')->create(['roll_number' => 'se-1111111']);
+        $this->asUser($this->admin);
+
+        // freed: the real owner can now sign up with it
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => null])->assertOk()->assertJsonPath('roll_number', null);
+        // corrected, saved the way signup saves it
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => ' SE-7777777 '])->assertOk()
+            ->assertJsonPath('roll_number', 'se-7777777');
+
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => 'SE-1111111'])->assertStatus(409)
+            ->assertExactJson(['detail' => 'That roll number belongs to another account']);
+        $roster = User::factory()->role('student')->create(['identifier' => 'se-2222222', 'roll_number' => null]);
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => 'se-2222222'])->assertStatus(409);
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => '7777777'])->assertStatus(400);
+        $teacher = User::factory()->role('teacher')->create();
+        $this->putJson("/api/admin/users/{$teacher->id}", ['roll_number' => 'se-3333333'])->assertStatus(400)
+            ->assertExactJson(['detail' => 'Only student accounts have a roll number']);
+
+        $this->assertSame('se-7777777', $squatter->fresh()->roll_number);
+        $this->assertSame(['se-1111111', null], [$other->fresh()->roll_number, $roster->fresh()->roll_number]);
     }
 }
