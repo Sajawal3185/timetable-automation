@@ -2,6 +2,9 @@
   "name": "frontend-tests",
   "private": true,
   "description": "Runs the real frontend pages in jsdom against a local PHP backend (see README.md)",
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "scripts": {
     "test": "node archive.mjs && node signup.mjs",

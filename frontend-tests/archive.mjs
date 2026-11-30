@@ -1,7 +1,7 @@
 // Past papers, lectures and the review page (html/pastpapers.html, lecture.html,
 // review-uploads.html): student uploads, review, approve / reject, download.
 // Against a freshly seeded local backend. See README.md.
-import { open, check, done, choose, sleep } from "./lib.mjs";
+import { open, check, done, choose, sleep, staffSignup } from "./lib.mjs";
 
 function setFile(d, id, name, bytes) {
   const input = d.getElementById(id);
@@ -119,6 +119,20 @@ console.log("5. Teacher and access");
 {
   const { d } = await open("pastpapers.html", "tr-100201");
   check(d.getElementById("uInstructorLabel").hidden, "teacher: no Instructor field on past papers either");
+}
+{
+  // A teacher who just signed up has no teacher record yet: their uploads wait for review.
+  const fresh = await staffSignup("archive.newteacher@numl.edu.pk");
+  check(fresh.me.role === "teacher" && fresh.me.teacher_id === null, "a new staff signup is an unlinked teacher");
+  for (const page of ["lecture.html", "pastpapers.html"]) {
+    const { d } = await open(page, fresh);
+    const note = d.getElementById("uploadNote").textContent;
+    check(/HOD or admin checks/.test(note) && !/published right away/.test(note), `unlinked teacher on ${page}: review note, not "published"`);
+    check(d.getElementById("uInstructorLabel").hidden, `unlinked teacher on ${page}: still filed under their own name`);
+  }
+  const { d } = await open("timetable/timetable.html", fresh);
+  check(/not linked to a teacher record yet/.test(d.getElementById("ttMsg").textContent),
+    "unlinked teacher on the Timetable: told to ask the admin to link the account");
 }
 {
   // jsdom cannot navigate, so check that review.js stopped before loading anything

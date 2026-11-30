@@ -27,6 +27,8 @@
     <form id="suDetailsStep" novalidate hidden>
       <p class="sent-to">Signing up as <strong id="suEmailShown"></strong></p>
       <span class="kind" id="suKind"></span>
+      <!-- The email again, hidden: lets password managers save the new password under it -->
+      <input type="email" id="suUsername" autocomplete="username" hidden>
 
       <label for="suName">Full name</label>
       <input type="text" id="suName" autocomplete="name" maxlength="100" required>

@@ -6,8 +6,8 @@ in Node, and click through them against a local PHP backend. They live outside
 
 | Script | What it covers |
 |---|---|
-| `signup.mjs` | Signup (student and teacher), the email rules, wrong code, one account per roll number, logged in on both sides, forgot password, mock-mode notice |
-| `archive.mjs` | Past papers and lectures: a student upload, the review page (approve, reject with a reason, fix the instructor name), file types, "My uploads" |
+| `signup.mjs` | Signup (student and teacher, from either side), the email rules, wrong code, an email or roll number that already has an account, resend and "Change details", 5 wrong codes closing the form (signup and forgot password), logged in on both sides, forgot password, the hidden username field, mock-mode notice, and `tt-api.js` edge cases (429 wording and Retry-After, HTML or Laravel-shaped answers, a timeout, no stale token on public calls) |
+| `archive.mjs` | Past papers and lectures: a student upload, the review page (approve, reject with a reason, fix the instructor name), file types, "My uploads", and a teacher who just signed up (not linked yet: review note, Timetable message) |
 
 ## Run them
 
@@ -23,6 +23,18 @@ nothing else. Never point this at staging.
    php artisan migrate --seed --force
    php artisan serve --port=8124
    ```
+
+   **On Windows**, `artisan serve` starts its PHP server without the `TEMP`
+   variable, so every upload fails ("unable to create a temporary file") and
+   the upload checks in `archive.mjs` fail with it. Start PHP's server
+   directly instead, which keeps `TEMP`:
+
+   ```bash
+   cd public && php -S 127.0.0.1:8124 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php
+   ```
+
+   Run it from the same shell, so the variables exported above reach it
+   (`artisan serve` drops most of them too).
 
    `EMAIL_PROVIDER=console` writes every email to `storage/logs/laravel.log`
    instead of sending it; `signup.mjs` reads the 6-digit codes from there.

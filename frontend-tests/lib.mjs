@@ -37,9 +37,22 @@ class Loader extends ResourceLoader {
   }
 }
 
-/* Opens frontend/html/<page> (may carry ?query). who: an identifier to log in as, or null. */
+/* A brand-new staff account made through signup (email code read from the log):
+   a teacher with no teacher record yet. Returns {token, me}, which open() takes. */
+export async function staffSignup(email, name = "New Staff") {
+  const post = (path, body) => fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const opts = await (await fetch(API + "/api/auth/signup-options")).json();
+  const r = await post("/api/auth/signup", { email, name, department_id: opts.departments[0].id, password: PASSWORD });
+  if (r.status !== 202) throw new Error("staff signup failed: " + r.status + " " + (await r.text()));
+  const v = await post("/api/auth/verify-email", { email, code: lastCode(email) });
+  const { token, user } = await v.json();
+  return { token, me: user };
+}
+
+/* Opens frontend/html/<page> (may carry ?query). who: an identifier to log in as,
+   a {token, me} session (staffSignup), or null. Logged in on both sides. */
 export async function open(page, who = null, { mock = false, wait = 1500 } = {}) {
-  const session = who ? await login(who) : null;
+  const session = who ? (typeof who === "string" ? await login(who) : who) : null;
   const errors = [];
   const file = page.split("?")[0];
   const dom = new JSDOM(fs.readFileSync(`${FE}/html/${file}`, "utf8"), {
@@ -49,9 +62,11 @@ export async function open(page, who = null, { mock = false, wait = 1500 } = {})
       if (session) {
         w.localStorage.setItem("numlToken", session.token);
         w.localStorage.setItem("numlUser", JSON.stringify(session.me));
+        w.localStorage.setItem("ttAuthToken", session.token);
       }
       w.fetch = (u, o) => fetch(u, o);   // Node's fetch, FormData, File, Blob work together
       w.FormData = FormData; w.File = File; w.Blob = Blob; w.TextEncoder = TextEncoder;   // browsers have it, jsdom does not
+      w.AbortController = AbortController; w.AbortSignal = AbortSignal;   // Node's fetch only takes Node's signals
       w.URL.createObjectURL = () => "blob:test"; w.URL.revokeObjectURL = () => {};
       w.alert = (m) => errors.push("alert: " + m);
       w.confirm = () => true;

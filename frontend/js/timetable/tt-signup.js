@@ -58,6 +58,7 @@
     if (check.error) { T.show(msg, check.error, true); return; }
 
     email = typed;
+    $("suUsername").value = email;   // pairs the password with the email for password managers
     isStudent = check.kind === "student";
     $("suEmailShown").textContent = email;
     $("suKind").textContent = isStudent ? "Student account" : "Staff account";
@@ -69,7 +70,7 @@
       const btn = steps.email.querySelector("button[type=submit]");
       btn.disabled = true;
       try {
-        options = await window.TTApi.request("GET", "/api/auth/signup-options", { redirectOn401: false });
+        options = await window.TTApi.request("GET", "/api/auth/signup-options", { redirectOn401: false, public: true });
         fillDepartments();
       } catch (err) {
         T.show(msg, "Could not load the departments. " + err.message, true);
@@ -135,34 +136,48 @@
     btn.disabled = true;
     T.show(msg, "Sending the code…");
     try {
-      await window.TTApi.request("POST", "/api/auth/signup", { body, redirectOn401: false });
+      await window.TTApi.request("POST", "/api/auth/signup", { body, redirectOn401: false, public: true });
       clearPasswords();   // sent: no need to keep it in the page
       T.show(msg, "");
       $("suCodeEmail").textContent = email;
       $("suCode").value = "";
+      lockCodeForm(false);
       T.show($("suCodeMsg"), "");
       stopResendWait();
       stopResendWait = T.resendWait($("suResend"));
       goTo("code");
     } catch (err) {
       // 409: the email or the roll number has an account; the server says which
-      T.show(msg, err.message, true);
+      T.show(msg, T.isLockout(err) ? T.LOCKED : err.message, true);
     } finally {
       btn.disabled = false;
     }
   });
 
   /* ---- Step 3: code ----------------------------------------------------- */
+
+  /* Locked (5 wrong codes): close the code form and the resend button, so nobody
+     keeps asking for codes that can't work. "Change details" stays open. */
+  function lockCodeForm(locked) {
+    if (locked) stopResendWait();
+    ["suCode", "suCodeBtn", "suResend"].forEach((id) => { $(id).disabled = locked; });
+  }
+
   $("suResend").addEventListener("click", async () => {
     const btn = $("suResend");
     const msg = $("suCodeMsg");
     btn.disabled = true;   // one request at a time
     try {
-      await window.TTApi.request("POST", "/api/auth/resend-code", { body: { email }, redirectOn401: false });
+      await window.TTApi.request("POST", "/api/auth/resend-code", { body: { email }, redirectOn401: false, public: true });
       T.show(msg, "A new code is on its way.");
       stopResendWait();
       stopResendWait = T.resendWait(btn);
     } catch (err) {
+      if (T.isLockout(err)) {
+        lockCodeForm(true);
+        T.show(msg, T.LOCKED, true);
+        return;
+      }
       T.show(msg, err.status === 400 ? err.message + " Use \"Change details\" to send it again." : err.message, true);
       btn.disabled = false;
     }
@@ -184,10 +199,15 @@
     btn.disabled = true;
     T.show(msg, "Checking…");
     try {
-      const res = await window.TTApi.request("POST", "/api/auth/verify-email", { body: { email, code }, redirectOn401: false });
-      stopResendWait();
+      const res = await window.TTApi.request("POST", "/api/auth/verify-email", { body: { email, code }, redirectOn401: false, public: true });
       T.loggedIn(res);
+      stopResendWait();
     } catch (err) {
+      if (T.isLockout(err)) {
+        lockCodeForm(true);
+        T.show(msg, T.LOCKED, true);
+        return;
+      }
       T.show(msg, err.message, true);
       $("suCode").select();
       btn.disabled = false;

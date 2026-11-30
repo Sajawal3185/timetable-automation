@@ -51,11 +51,13 @@
     btn.disabled = true;
     T.show(msg, "Sending…");
     try {
-      await window.TTApi.request("POST", "/api/auth/forgot-password", { body: { identifier: typed }, redirectOn401: false });
+      await window.TTApi.request("POST", "/api/auth/forgot-password", { body: { identifier: typed }, redirectOn401: false, public: true });
       identifier = typed;
       T.show(msg, "");
       $("fpIdShown").textContent = identifier;
+      $("fpUsername").value = identifier;   // pairs the new password with the account for password managers
       $("fpCode").value = "";
+      lockResetForm(false);
       clearPasswords();
       T.show($("fpResetMsg"), "");
       stopResendWait();
@@ -69,6 +71,14 @@
   });
 
   /* ---- Step 2: code + new password -------------------------------------- */
+
+  /* Locked (5 wrong codes): close the form and the resend button. Forgot-password
+     still answers 202 while locked but sends nothing, so resending can't help. */
+  function lockResetForm(locked) {
+    if (locked) stopResendWait();
+    ["fpCode", "fpPassword", "fpPassword2", "fpResetBtn", "fpResend"].forEach((id) => { $(id).disabled = locked; });
+  }
+
   $("fpBack").addEventListener("click", () => { stopResendWait(); goTo("id"); });
 
   $("fpResend").addEventListener("click", async () => {
@@ -77,7 +87,7 @@
     btn.disabled = true;   // one request at a time
     try {
       // Same endpoint as step 1: it sends at most one code a minute.
-      await window.TTApi.request("POST", "/api/auth/forgot-password", { body: { identifier }, redirectOn401: false });
+      await window.TTApi.request("POST", "/api/auth/forgot-password", { body: { identifier }, redirectOn401: false, public: true });
       T.show(msg, "If that account has an email, a new code is on its way.");
       stopResendWait();
       stopResendWait = T.resendWait(btn);
@@ -108,11 +118,12 @@
 
     const btn = $("fpResetBtn");
     btn.disabled = true;
-    T.show(msg, "Changing…");
+    T.show(msg, "Changing…");   // re-enabled on an error below, unless locked
     try {
       await window.TTApi.request("POST", "/api/auth/reset-password", {
         body: { identifier, code, new_password: pw },
-        redirectOn401: false
+        redirectOn401: false,
+        public: true
       });
       stopResendWait();
       clearPasswords();
@@ -120,9 +131,14 @@
       T.loggedOut();   // the server ended every old session; forget them here too
       goTo("done");
     } catch (err) {
+      if (T.isLockout(err)) {
+        clearPasswords();
+        lockResetForm(true);
+        T.show(msg, T.LOCKED, true);
+        return;
+      }
       T.show(msg, err.message, true);
       $("fpCode").select();
-    } finally {
       btn.disabled = false;
     }
   });

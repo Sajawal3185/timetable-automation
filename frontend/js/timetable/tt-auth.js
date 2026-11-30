@@ -51,13 +51,15 @@
     return { error: "Use your NUML email (ending in " + all + ")." };
   }
 
-  /* Disables the button and counts down; returns a function that stops it. */
+  /* Disables the button and counts down; returns a function that stops it and
+     puts the label back (it leaves disabled as it is). Counted from a deadline,
+     not by ticks: browsers slow timers down in a background tab, which is
+     exactly where people are while they fetch the code from their mail. */
   function resendWait(btn) {
-    let left = A.RESEND_SECONDS;
+    const deadline = Date.now() + A.RESEND_SECONDS * 1000;
     btn.disabled = true;
-    btn.textContent = "Resend code (" + left + "s)";
-    const timer = setInterval(() => {
-      left -= 1;
+    function tick() {
+      const left = Math.ceil((deadline - Date.now()) / 1000);
       if (left <= 0) {
         clearInterval(timer);
         btn.disabled = false;
@@ -65,14 +67,31 @@
       } else {
         btn.textContent = "Resend code (" + left + "s)";
       }
-    }, 1000);
-    return () => clearInterval(timer);
+    }
+    const timer = setInterval(tick, 500);
+    tick();
+    return () => { clearInterval(timer); btn.textContent = "Resend code"; };
+  }
+
+  /* 5 wrong codes lock the email for an hour (backend EmailCodes). Then neither
+     the code nor a new one can work, so the pages close the code form instead of
+     inviting more tries. The per-address limit is a 429 too, but it carries
+     Retry-After and lasts a minute: that one is just a message. */
+  const LOCKED = "Too many wrong codes for this email, so it is locked for an hour. " +
+    "Please try again later: a new code won't work before then.";
+  function isLockout(err) {
+    return Boolean(err) && err.status === 429 && err.retryAfter == null &&
+      typeof err.detail === "string" && /too many attempts/i.test(err.detail);
   }
 
   /* After signup: logged in on both sides (one account, one token), then off to
      the side the person came from. The Timetable keeps only the token and asks
      /api/auth/me on every page; the Archive also keeps the user. */
   function loggedIn(res) {
+    // Only a real {token, user} logs anyone in; anything else is an error the page shows.
+    if (!res || typeof res.token !== "string" || !res.token || !res.user || typeof res.user.role !== "string") {
+      throw new Error("The server sent an unexpected answer. Please try again later.");
+    }
     window.TTApi.setToken(res.token);
     try {
       localStorage.setItem(ARCHIVE.TOKEN, res.token);
@@ -102,5 +121,5 @@
   }
 
   fixLinks();
-  window.TTAuth = { show, emailKind, resendWait, loggedIn, loggedOut, mockNotice, fromArchive };
+  window.TTAuth = { show, emailKind, resendWait, loggedIn, loggedOut, mockNotice, fromArchive, isLockout, LOCKED };
 })();
