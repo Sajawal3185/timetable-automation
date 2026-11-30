@@ -292,6 +292,11 @@ class AdminUsersApiTest extends TestCase
             $this->putJson("/api/admin/users/{$admin->id}", ['password' => 'new-password-1'])->assertStatus(400)
                 ->assertExactJson(['detail' => "An admin's password can't be set here"]);
         }
+        // demoting in the same request doesn't get past it: the role BEFORE the request counts
+        $this->putJson("/api/admin/users/{$otherAdmin->id}", ['role' => 'teacher', 'password' => 'new-password-1'])
+            ->assertStatus(400)->assertExactJson(['detail' => "An admin's password can't be set here"]);
+        $this->assertSame('admin', $otherAdmin->fresh()->role);   // the role change rolled back too
+
         foreach ([$withEmail, $otherAdmin] as $user) {
             $this->assertSame($user->password_hash, $user->fresh()->password_hash);   // unchanged
         }
@@ -314,6 +319,8 @@ class AdminUsersApiTest extends TestCase
         $roster = User::factory()->role('student')->create(['identifier' => 'se-2222222', 'roll_number' => null]);
         $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => 'se-2222222'])->assertStatus(409);
         $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => '7777777'])->assertStatus(400);
+        // an empty form field is not "free it": only null is (empty strings are not turned into null)
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => ''])->assertStatus(400);
         $teacher = User::factory()->role('teacher')->create();
         $this->putJson("/api/admin/users/{$teacher->id}", ['roll_number' => 'se-3333333'])->assertStatus(400)
             ->assertExactJson(['detail' => 'Only student accounts have a roll number']);

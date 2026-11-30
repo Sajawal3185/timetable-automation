@@ -195,8 +195,13 @@ class SignupController extends Controller
         if ($user && $user->email && $user->is_active && ! EmailCodes::sentRecently($user->email, 'reset')) {
             try {
                 $this->sendInTransaction($user->email, 'reset');
-            } catch (ApiException) {
-                // already logged; the answer stays the same
+            } catch (ApiException $e) {
+                // Only the two expected refusals: locked (429, EmailCodes::issue) and the
+                // email failing (503, already logged). The answer stays the same; anything
+                // else is a bug and must surface.
+                if (! in_array($e->status, [429, 503], true)) {
+                    throw $e;
+                }
             }
         }
 

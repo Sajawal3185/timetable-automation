@@ -47,11 +47,14 @@ final class EmailCodes
 
     /**
      * Creates (or replaces) the code for this email and purpose and returns it;
-     * the caller emails it. Call it inside the caller's transaction.
+     * the caller emails it. Call it inside the caller's transaction: the row is
+     * read FOR UPDATE, so a 5th wrong try landing at the same moment waits for
+     * this write instead of having its count or lock overwritten (review of #128).
      *
      * While the email is locked it refuses (429) and nothing is sent: the code
      * couldn't be used anyway, and the lock must not be something anyone can
      * keep alive by asking for new codes for someone else's email (review of #128).
+     * "Locked" includes 5 wrong tries whose lock check() is still writing.
      *
      * Wrong tries below 5 carry over to the new code while the last code is less
      * than ATTEMPT_WINDOW_MINUTES old. Otherwise asking for a new code (or starting
@@ -63,13 +66,16 @@ final class EmailCodes
     public static function issue(string $email, string $purpose): string
     {
         $now = self::now();
-        $old = self::row($email, $purpose);
+        $old = EmailCode::where('email', $email)->where('purpose', $purpose)->lockForUpdate()->first();
         if ($old !== null && self::isLocked($old, $now)) {
             throw new ApiException(429, self::TOO_MANY);
         }
         $lockOver = $old?->locked_until !== null;   // locked before, and the hour has passed
         $attempts = $old !== null && ! $lockOver && $old->sent_at->gt($now->copy()->subMinutes(self::ATTEMPT_WINDOW_MINUTES))
             ? (int) $old->attempts : 0;
+        if ($attempts >= self::MAX_ATTEMPTS) {   // the 5th wrong try is setting its lock right now
+            throw new ApiException(429, self::TOO_MANY);
+        }
 
         $code = str_pad((string) random_int(0, 10 ** self::CODE_LENGTH - 1), self::CODE_LENGTH, '0', STR_PAD_LEFT);
         EmailCode::updateOrCreate(['email' => $email, 'purpose' => $purpose], [
@@ -109,7 +115,8 @@ final class EmailCodes
         }
 
         if (hash_equals($row->code_hash, self::hash($email, $purpose, trim($code)))) {
-            EmailCode::whereKey($row->id)->decrement('attempts');   // a right code costs nothing
+            // A right code costs nothing. > 0: a new code may have reset the count meanwhile.
+            EmailCode::whereKey($row->id)->where('attempts', '>', 0)->decrement('attempts');
 
             return $row->refresh();
         }

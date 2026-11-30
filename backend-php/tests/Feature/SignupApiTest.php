@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\EmailSender;
 use App\Services\Security;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -281,6 +282,20 @@ class SignupApiTest extends TestCase
         $this->verify(self::STAFF, $bad())->assertStatus(429);   // the 5th: locked
     }
 
+    public function test_no_new_code_while_a_fifth_wrong_try_is_still_setting_its_lock(): void
+    {
+        // check() has counted the 5th wrong try but not yet written locked_until
+        $this->postJson('/api/auth/signup', $this->staffBody());
+        EmailCode::query()->update(['attempts' => 5]);
+        $sent = count($this->outbox);
+
+        $this->travel(2)->minutes();
+        $this->postJson('/api/auth/resend-code', ['email' => self::STAFF])->assertStatus(429)
+            ->assertExactJson(['detail' => 'Too many attempts. Try again later.']);
+        $this->assertCount($sent, $this->outbox);
+        $this->assertSame(5, EmailCode::sole()->attempts);   // not overwritten
+    }
+
     public function test_tries_below_five_are_forgotten_an_hour_after_the_last_code(): void
     {
         $this->postJson('/api/auth/signup', $this->staffBody());
@@ -353,6 +368,25 @@ class SignupApiTest extends TestCase
         $owner->forceFill(['roll_number' => null, 'identifier' => 'se-9244330'])->save();
         $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(409);
         $this->assertSame([], $this->outbox);
+    }
+
+    public function test_the_roll_number_migration_lists_duplicates_instead_of_failing_bare(): void
+    {
+        if (DB::getDriverName() !== 'sqlite') {
+            // MySQL's case-insensitive index already refuses the rows this test needs
+            $this->markTestSkipped('needs SQLite, whose index tells "SE-" from "se-"');
+        }
+        $migration = require database_path('migrations/2026_11_30_000002_unique_users_roll_number.php');
+        $this->assertSame([], $migration->duplicates());
+
+        // older rows, saved before roll numbers were normalized
+        $a = User::factory()->role('student')->create(['roll_number' => 'SE-9244330']);
+        $b = User::factory()->role('student')->create(['roll_number' => ' se-9244330']);
+        User::factory()->role('student')->create(['roll_number' => 'se-1111111']);
+        $this->assertSame(['se-9244330' => "{$a->id},{$b->id}"], $migration->duplicates());
+
+        $this->expectExceptionMessage("more than one account has se-9244330 (user ids {$a->id},{$b->id})");
+        $migration->up();   // stops before touching the table
     }
 
     public function test_the_database_allows_one_account_per_roll_number(): void

@@ -115,12 +115,16 @@ class AdminUserController extends Controller
             // Accounts without an email (admin-made staff, roster students) can't use
             // forgot-password; the admin sets a new one and tells them. Old sessions end.
             // Never an account with an email (it has forgot-password, and this would be
-            // a way into it) and never an admin's: one admin can't take over another.
+            // a way into it) and never an admin's. The role it had BEFORE this request
+            // counts, so {role: "teacher", password} can't slip past. This is not a wall
+            // against a rogue admin: admins may change each other's roles, so demoting
+            // first, in another request, still works. It keeps admin passwords out of
+            // this screen, and every step is in the log (role changed, password set).
             if (array_key_exists('password', $data)) {
                 if ($user->email !== null) {
                     abort(400, 'This account has an email: its owner uses Forgot password');
                 }
-                if ($user->role === Roles::ADMIN) {
+                if ($oldRole === Roles::ADMIN || $user->role === Roles::ADMIN) {
                     abort(400, "An admin's password can't be set here");
                 }
                 $user->password_hash = Security::hashPassword($data['password']);
