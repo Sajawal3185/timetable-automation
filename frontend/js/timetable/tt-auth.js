@@ -1,0 +1,73 @@
+/* ==========================================================================
+   tt-auth.js  -  helpers for the Timetable's forgot-password.html (staff).
+   Load order: tt-config.js, tt-mock.js, tt-api.js, tt-auth.js, tt-forgot.js.
+
+   From #86's tt-auth.js, without signup and without ?from=archive: the
+   Timetable has no signup (staff accounts are made by an admin), and students
+   reset their password on the Archive's own forgot page.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  const A = window.TT_CONFIG.AUTH;
+
+  function show(node, text, isError) {
+    node.textContent = text || "";
+    node.className = isError ? "msg error" : "msg";
+  }
+
+  /* Disables the button and counts down; returns a function that stops it and
+     puts the label back (it leaves disabled as it is). Counted from a deadline,
+     not by ticks: browsers slow timers down in a background tab, which is
+     exactly where people are while they fetch the code from their mail. */
+  function resendWait(btn) {
+    const deadline = Date.now() + A.RESEND_SECONDS * 1000;
+    btn.disabled = true;
+    function tick() {
+      const left = Math.ceil((deadline - Date.now()) / 1000);
+      if (left <= 0) {
+        clearInterval(timer);
+        btn.disabled = false;
+        btn.textContent = "Resend code";
+      } else {
+        btn.textContent = "Resend code (" + left + "s)";
+      }
+    }
+    const timer = setInterval(tick, 500);
+    tick();
+    return () => { clearInterval(timer); btn.textContent = "Resend code"; };
+  }
+
+  /* 5 wrong codes lock the email for an hour (backend EmailCodes): then the page
+     closes the form instead of inviting more tries. Told apart from the
+     per-address limit ("Too Many Attempts.", a minute) by the exact detail, which
+     works even when a browser on another origin can't read Retry-After. */
+  const LOCKED = "Too many wrong codes for this email, so it is locked for an hour. " +
+    "Please try again later: a new code won't work before then.";
+  function isLockout(err) {
+    return Boolean(err) && err.status === 429 && err.detail === A.LOCK_DETAIL && err.retryAfter == null;
+  }
+
+  /* After a password reset: every old session ended on the server, so forget
+     them here too, on both sides (one account, so the Archive's may be the same). */
+  function loggedOut() {
+    window.TTApi.clearToken();
+    try {
+      localStorage.removeItem("numlToken");
+      localStorage.removeItem("numlUser");
+    } catch (e) { /* nothing stored then */ }
+  }
+
+  /* Mock mode has no email: the page says so and keeps its forms closed. */
+  function mockNotice(noteId, forms) {
+    if (!window.TTApi.isMock) return false;
+    const note = document.getElementById(noteId);
+    note.hidden = false;
+    note.textContent = "Demo mode: this page needs the real backend, because it sends a code by email. " +
+      "Set API_BASE in js/timetable/tt-config.js.";
+    forms.forEach((f) => f.querySelectorAll("input, select, button").forEach((el) => { el.disabled = true; }));
+    return true;
+  }
+
+  window.TTAuth = { show, resendWait, isLockout, LOCKED, loggedOut, mockNotice };
+})();

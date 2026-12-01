@@ -39,7 +39,8 @@ class Loader extends ResourceLoader {
 
 /* Opens frontend/html/<page> (may carry ?query). who: an identifier to log in as,
    a {token, me} session, or null. Logged in on both sides. */
-export async function open(page, who = null, { mock = false, wait = 1500 } = {}) {
+/* side: "both" (default), or "timetable" for an old Timetable-only session. */
+export async function open(page, who = null, { mock = false, wait = 1500, side = "both" } = {}) {
   const session = who ? (typeof who === "string" ? await login(who) : who) : null;
   const errors = [];
   const file = page.split("?")[0];
@@ -48,8 +49,10 @@ export async function open(page, who = null, { mock = false, wait = 1500 } = {})
     runScripts: "dangerously", resources: new Loader(mock ? "" : API), pretendToBeVisual: true,
     beforeParse(w) {
       if (session) {
-        w.localStorage.setItem("numlToken", session.token);
-        w.localStorage.setItem("numlUser", JSON.stringify(session.me));
+        if (side === "both") {
+          w.localStorage.setItem("numlToken", session.token);
+          w.localStorage.setItem("numlUser", JSON.stringify(session.me));
+        }
         w.localStorage.setItem("ttAuthToken", session.token);
       }
       w.fetch = (u, o) => fetch(u, o);   // Node's fetch, FormData, File, Blob work together
