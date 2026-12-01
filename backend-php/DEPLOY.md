@@ -129,8 +129,10 @@ php artisan admin:create you@gmail.com "Your Name"
 
 Use a **personal** email: NUML emails are refused, they are for student
 accounts. The password is asked at a hidden prompt and only its hash is saved;
-never put it in a command, a seeder or git. A forgotten admin password: another
-admin resets it, or the forgot-password page sends a code to that email.
+never put it in a command, a seeder or git. A forgotten admin password: use
+"Forgot password?" on the admin login page; the code goes to that personal email.
+(Another admin can't set it: `PUT /api/admin/users/{id}` refuses a password for
+an admin or for any account with an email.)
 
 ## Notes
 
