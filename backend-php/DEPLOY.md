@@ -118,6 +118,20 @@ have no capacity yet; set it (`PUT /api/rooms/{id}`), or makeup won't offer them
 
 Close that terminal afterwards, so the next command doesn't hit staging by accident.
 
+## Admin accounts (the 5 of us)
+
+There is no admin signup page. Each admin makes their own account, in the same
+kind of terminal as above (pointed at the right database):
+
+```
+php artisan admin:create you@gmail.com "Your Name"
+```
+
+Use a **personal** email: NUML emails are refused, they are for student
+accounts. The password is asked at a hidden prompt and only its hash is saved;
+never put it in a command, a seeder or git. A forgotten admin password: another
+admin resets it, or the forgot-password page sends a code to that email.
+
 ## Notes
 
 - Render's free disk is wiped on every restart, so uploads go to Supabase
