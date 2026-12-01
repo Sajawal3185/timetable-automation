@@ -8,8 +8,8 @@
    - upload():    multipart POST (FormData), answers the created item.
    - statusTag(): "Waiting for review" / "Approved" / "Not approved" label.
 
-   Student uploads wait until an HOD (of the course's department) or an admin
-   approves them; only approved items are listed for everyone (backend rule).
+   Student uploads wait until an admin approves them; only approved items are
+   listed for everyone (backend rule).
    ========================================================================== */
 (function () {
   "use strict";

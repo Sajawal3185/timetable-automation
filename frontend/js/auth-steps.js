@@ -83,13 +83,16 @@
 
   /* 5 wrong codes lock the email for an hour (backend EmailCodes). Then neither
      the code nor a new one can work, so the pages close the code form instead of
-     inviting more tries. The per-address limit is a 429 too, but it carries
-     Retry-After and lasts a minute: that one is just a message. */
+     inviting more tries. The per-address limit is a 429 too, but it lasts a
+     minute: that one is just a message. They differ in their exact detail
+     ("Too many attempts. Try again later." vs Laravel's "Too Many Attempts."),
+     and only the limit has Retry-After. The detail decides, because a browser
+     on another origin can't read Retry-After unless CORS exposes it. */
+  const LOCK_DETAIL = "Too many attempts. Try again later.";   // EmailCodes::TOO_MANY
   const LOCKED = "Too many wrong codes for this email, so it is locked for an hour. " +
     "Please try again later: a new code won't work before then.";
   function isLockout(err) {
-    return Boolean(err) && err.status === 429 && err.retryAfter == null &&
-      typeof err.detail === "string" && /too many attempts/i.test(err.detail);
+    return Boolean(err) && err.status === 429 && err.detail === LOCK_DETAIL && err.retryAfter == null;
   }
 
   /* After signup: the new student is logged in and goes to their dashboard. */
