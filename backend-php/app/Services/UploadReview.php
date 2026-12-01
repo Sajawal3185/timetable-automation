@@ -191,6 +191,11 @@ final class UploadReview
             ->where('role', Roles::ADMIN)
             ->whereKeyNot($uploader->id)
             ->pluck('id')->all();
+        if ($ids === []) {   // nobody to tell: the upload waits unseen until an admin looks (review of #131)
+            Log::warning('Upload review: no active admin to tell', ['upload' => $row->getTable().'#'.$row->getKey()]);
+
+            return;
+        }
 
         Notifier::notifyMany($ids, 'upload_pending',
             "New $what waiting for review: \"{$row->title}\" ({$course?->code}) by {$uploader->name}.", $row->id);

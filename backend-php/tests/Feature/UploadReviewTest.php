@@ -8,11 +8,13 @@ use App\Models\ExamPaper;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\UploadReview;
+use App\Support\Roles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Support\Files;
 use Tests\Support\SeedsArchive;
 use Tests\TestCase;
@@ -135,8 +137,8 @@ class UploadReviewTest extends TestCase
 
         foreach (['teacher', 'hod'] as $who) {   // the course department's HOD too
             $this->actAs($who);
-            $this->postJson("/api/exam-papers/$id/approve")->assertForbidden();
-            $this->postJson("/api/exam-papers/$id/reject")->assertForbidden();
+            $this->postJson("/api/exam-papers/$id/approve")->assertForbidden()->assertExactJson(['detail' => Roles::DENIED]);
+            $this->postJson("/api/exam-papers/$id/reject")->assertForbidden()->assertExactJson(['detail' => Roles::DENIED]);
         }
 
         $this->actAs('admin');
@@ -344,5 +346,58 @@ class UploadReviewTest extends TestCase
         $this->paper('student', ['title' => 'Still saved'])->assertCreated()->assertJsonPath('status', 'pending');
         $this->assertSame(1, ExamPaper::where('title', 'Still saved')->count());
         Log::shouldHaveReceived('error')->withArgs(fn ($msg) => $msg === 'Upload review: reviewers not notified')->once();
+    }
+
+    // ------------------------------------------------------------ added after review (#131)
+
+    public function test_decide_itself_refuses_an_hod(): void
+    {
+        // The route middleware stops an HOD first, so this 403 can't be reached over
+        // HTTP; it is the second wall, for any other caller of decide().
+        $paper = ExamPaper::findOrFail($this->paper('student')->json('id'));
+
+        foreach ([true, false] as $approve) {
+            try {
+                UploadReview::decide($paper, $this->people['hod'], $approve, null, 'exam paper');
+                $this->fail('decide() let an HOD review');
+            } catch (HttpException $e) {
+                $this->assertSame([403, 'Only an admin can review this exam paper'], [$e->getStatusCode(), $e->getMessage()]);
+            }
+        }
+        $this->assertSame('pending', $paper->fresh()->status);
+    }
+
+    public function test_the_migration_drops_hods_old_review_notifications_only(): void
+    {
+        $hod = $this->people['hod'];
+        $admin = $this->people['admin'];
+        Notification::create(['user_id' => $hod->id, 'type' => 'upload_pending', 'message' => 'old', 'related_id' => 1]);
+        Notification::create(['user_id' => $hod->id, 'type' => 'swap_requested', 'message' => 'keep', 'related_id' => 2]);
+        Notification::create(['user_id' => $admin->id, 'type' => 'upload_pending', 'message' => 'keep', 'related_id' => 1]);
+
+        (require database_path('migrations/2026_12_01_000001_drop_hod_upload_review_notifications.php'))->up();
+
+        $left = Notification::orderBy('id')->get()->map(fn ($n) => [$n->user_id, $n->type])->all();
+        $this->assertSame([[$hod->id, 'swap_requested'], [$admin->id, 'upload_pending']], $left);
+    }
+
+    public function test_no_active_admin_is_logged_and_the_upload_still_saves(): void
+    {
+        Log::spy();
+        $this->people['admin']->forceFill(['is_active' => false])->save();
+
+        $this->paper('student', ['title' => 'Nobody told'])->assertCreated()->assertJsonPath('status', 'pending');
+        $this->assertSame(0, Notification::where('type', 'upload_pending')->count());
+        Log::shouldHaveReceived('warning')->withArgs(fn ($msg) => $msg === 'Upload review: no active admin to tell')->once();
+    }
+
+    public function test_an_hods_own_upload_is_public_at_once(): void
+    {
+        // HODs no longer review, but their uploads don't wait either (initialStatus:
+        // only students and unlinked teachers are reviewed), linked or not.
+        $this->paper('hod')->assertCreated()->assertJsonPath('status', 'approved');
+        $this->asUser(User::factory()->role('hod')->create(['department_id' => $this->c1->department_id]));
+        $this->post('/api/exam-papers', ['course_id' => $this->c1->id, 'title' => 't', 'term' => 'Fall 2025', 'exam_type' => 'final',
+            'file' => Files::upload('p.pdf', Files::pdf())], self::JSON)->assertCreated()->assertJsonPath('status', 'approved');
     }
 }
