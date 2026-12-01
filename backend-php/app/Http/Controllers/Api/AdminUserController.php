@@ -160,7 +160,7 @@ class AdminUserController extends Controller
     /**
      * The checked roll number for this student, or null. Someone else may have
      * signed up with a student's roll number; signup then answers 409 "ask your
-     * department admin", and this is how the admin frees or corrects it.
+     * admin", and this is how the admin frees or corrects it.
      */
     private function rollNumber(User $user, ?string $raw): ?string
     {

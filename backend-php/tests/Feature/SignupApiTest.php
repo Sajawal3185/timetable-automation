@@ -8,6 +8,7 @@ use App\Models\EmailCode;
 use App\Models\PendingSignup;
 use App\Models\Section;
 use App\Models\User;
+use App\Services\EmailCodes;
 use App\Services\EmailSender;
 use App\Services\Security;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -416,7 +417,7 @@ class SignupApiTest extends TestCase
 
     public function test_a_roll_number_with_an_account_gets_409(): void
     {
-        $taken = 'This roll number already has an account. Log in instead, or ask your department admin if it is not yours.';
+        $taken = 'This roll number already has an account. Log in instead, or ask an admin if it is not yours.';
         $owner = User::factory()->role('student')->create(['roll_number' => 'se-9244330']);
         $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(409)->assertExactJson(['detail' => $taken]);
 
@@ -469,13 +470,116 @@ class SignupApiTest extends TestCase
 
     public function test_one_address_is_limited_across_the_code_endpoints(): void
     {
-        for ($i = 0; $i < 60; $i++) {
+        config(['timetable.signup.per_address_per_minute' => 10]);   // the shipped 120, made small
+        for ($i = 0; $i < 10; $i++) {
             $this->postJson('/api/auth/forgot-password', ['identifier' => "someone$i"])->assertStatus(202);
         }
         $res = $this->postJson('/api/auth/reset-password', ['identifier' => 'x', 'code' => '123456', 'new_password' => self::PASSWORD])
             ->assertStatus(429)->assertExactJson(['detail' => 'Too Many Attempts.']);   // {"detail"}, which the pages show
         $this->assertGreaterThan(0, (int) $res->headers->get('Retry-After'));
         $this->getJson('/api/auth/signup-options')->assertOk();   // the dropdowns are not limited
+    }
+
+    public function test_the_per_address_limit_covers_all_five_code_endpoints(): void
+    {
+        $this->assertSame(120, (require config_path('timetable.php'))['signup']['per_address_per_minute']);
+        config(['timetable.signup.per_address_per_minute' => 10]);
+        $calls = [
+            ['/api/auth/signup', $this->studentBody()],
+            ['/api/auth/verify-email', ['email' => self::STUDENT, 'code' => '000000']],
+            ['/api/auth/resend-code', ['email' => self::STUDENT]],
+            ['/api/auth/forgot-password', ['identifier' => 'nobody']],
+            ['/api/auth/reset-password', ['identifier' => 'nobody', 'code' => '000000', 'new_password' => self::PASSWORD]],
+        ];
+        // 2 x 5 = the 10 allowed. Each answers what it answers (a second signup within
+        // a minute is the endpoint's own 429 "wait a minute"), but none is the shared limit.
+        foreach ([1, 2] as $round) {
+            foreach ($calls as [$url, $body]) {
+                $this->assertNotSame('Too Many Attempts.', $this->postJson($url, $body)->json('detail'), "$url (round $round)");
+            }
+        }
+        foreach ($calls as [$url, $body]) {   // the 11th request, whichever endpoint, is over the shared limit
+            $this->postJson($url, $body)->assertStatus(429)->assertExactJson(['detail' => 'Too Many Attempts.'])
+                ->assertHeader('Retry-After');
+        }
+        $this->getJson('/api/auth/signup-options')->assertOk();
+    }
+
+    public function test_cors_exposes_retry_after(): void
+    {
+        $this->assertContains('Retry-After', config('cors.exposed_headers'));   // the pages read it cross-origin
+    }
+
+    // ------------------------------------------------------------ a code replaced while it is checked (review of #128)
+
+    /**
+     * Issues a new code for $email the moment check() has read the old one, as a
+     * resend landing between check() and the transaction that uses the code would.
+     * Returns a function that gives the new code.
+     */
+    private function newCodeRightAfterTheOldOneIsRead(string $email, string $purpose): \Closure
+    {
+        $fired = false;
+        $newCode = null;
+        EmailCode::retrieved(function (EmailCode $row) use (&$fired, &$newCode, $email, $purpose) {
+            if ($fired || $row->email !== $email || $row->purpose !== $purpose) {
+                return;
+            }
+            $fired = true;
+            $newCode = DB::transaction(fn () => EmailCodes::issue($email, $purpose));
+        });
+
+        return function () use (&$newCode) {
+            $this->assertNotNull($newCode, 'the resend never ran');
+
+            return $newCode;
+        };
+    }
+
+    public function test_signup_code_replaced_while_checked_is_not_used_and_the_new_one_works(): void
+    {
+        $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(202);
+        $old = $this->lastCode(self::STUDENT);
+        $newCode = $this->newCodeRightAfterTheOldOneIsRead(self::STUDENT, 'signup');
+
+        $this->verify(self::STUDENT, $old)->assertStatus(400)->assertExactJson(['detail' => EmailCodes::WRONG_CODE]);
+        $this->assertSame(0, User::where('email', self::STUDENT)->count());   // rolled back: no account
+        $this->assertSame(1, PendingSignup::count());                          // the signup is still open
+
+        $this->verify(self::STUDENT, $newCode())->assertOk()->assertJsonPath('user.role', 'student');
+        $this->assertSame(0, EmailCode::count());
+    }
+
+    public function test_reset_code_replaced_while_checked_changes_nothing_and_the_new_one_works(): void
+    {
+        $this->postJson('/api/auth/signup', $this->studentBody());
+        $this->verify(self::STUDENT)->assertOk();
+        $this->postJson('/api/auth/forgot-password', ['identifier' => self::STUDENT])->assertStatus(202);
+        $old = $this->lastCode(self::STUDENT);
+        $newCode = $this->newCodeRightAfterTheOldOneIsRead(self::STUDENT, 'reset');
+        $reset = fn (string $code, string $pw) => $this->postJson('/api/auth/reset-password',
+            ['identifier' => self::STUDENT, 'code' => $code, 'new_password' => $pw]);
+
+        $reset($old, 'new-password-1')->assertStatus(400)->assertExactJson(['detail' => EmailCodes::WRONG_CODE]);
+        $this->login(self::STUDENT)->assertOk();                         // rolled back: the old password still works
+        $this->login(self::STUDENT, 'new-password-1')->assertUnauthorized();
+
+        $reset($newCode(), 'new-password-2')->assertOk();
+        $this->login(self::STUDENT, 'new-password-2')->assertOk();
+    }
+
+    public function test_two_resends_at_once_get_429_not_500(): void
+    {
+        $this->postJson('/api/auth/signup', $this->studentBody());
+        // No code row (nothing to lock), so this resend inserts one; the other resend's
+        // insert lands first, as in test_two_first_signups_at_once_get_409_not_500.
+        DB::table('email_codes')->delete();
+        EmailCode::creating(function (EmailCode $code) {
+            DB::table('email_codes')->insert([...$code->getAttributes(), 'code_hash' => str_repeat('0', 64)]);
+        });
+
+        $this->postJson('/api/auth/resend-code', ['email' => self::STUDENT])->assertStatus(429)
+            ->assertExactJson(['detail' => EmailCodes::WAIT_A_MINUTE]);
     }
 
     public function test_expired_code_is_refused(): void

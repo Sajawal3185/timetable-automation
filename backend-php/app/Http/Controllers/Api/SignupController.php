@@ -47,7 +47,7 @@ class SignupController extends Controller
 
     private const ALREADY_REGISTERED = 'This email already has an account. Log in instead.';
 
-    private const ROLL_TAKEN = 'This roll number already has an account. Log in instead, or ask your department admin if it is not yours.';
+    private const ROLL_TAKEN = 'This roll number already has an account. Log in instead, or ask an admin if it is not yours.';
 
     private const SIGNUP_EXPIRED ='This signup has expired. Start again.';
 
@@ -160,7 +160,7 @@ class SignupController extends Controller
                     'roll_number' => $pending->roll_number, 'sys_id' => $pending->sys_id, 'is_active' => true,
                 ])->save();
                 $pending->delete();
-                $code->delete();   // single use
+                EmailCodes::consume($code);   // single use; 400 and a rollback if a resend replaced it
 
                 return $user->fresh();
             });
@@ -188,7 +188,16 @@ class SignupController extends Controller
         if (EmailCodes::sentRecently($email, 'signup')) {
             abort(429, EmailCodes::WAIT_A_MINUTE);
         }
-        $this->sendInTransaction($email, 'signup');
+        try {
+            $this->sendInTransaction($email, 'signup');
+        } catch (QueryException $e) {
+            // Two resends at the same moment: the other one is sending the code (a
+            // deadlock or the unique index on email_codes, as in signup and forgot).
+            if (! $e instanceof UniqueConstraintViolationException && ! $this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
+            abort(429, EmailCodes::WAIT_A_MINUTE);
+        }
 
         return response()->json([], 202);
     }
@@ -248,7 +257,7 @@ class SignupController extends Controller
                 'password_hash' => Security::hashPassword($data['new_password']),
                 'token_version' => (int) $user->token_version + 1,   // older tokens stop working
             ])->save();
-            $code->delete();
+            EmailCodes::consume($code);   // single use; 400 and a rollback if a new code replaced it
         });
 
         return response()->json(['detail' => 'Password changed. You can log in now.']);

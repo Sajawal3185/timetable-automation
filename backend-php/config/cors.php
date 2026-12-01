@@ -33,7 +33,9 @@ return [
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => ['X-Total-Count'],
+    // Retry-After: without it, a browser on another origin can't read it, and the
+    // signup pages tell the per-address limit (has it) from an email lock (hasn't).
+    'exposed_headers' => ['X-Total-Count', 'Retry-After'],
 
     // Browsers may reuse a preflight answer for 10 minutes (Starlette's default),
     // instead of sending OPTIONS before every call that carries a token.

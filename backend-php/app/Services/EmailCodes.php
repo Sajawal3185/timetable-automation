@@ -90,8 +90,9 @@ final class EmailCodes
     }
 
     /**
-     * Checks the code. On success it returns the row; the caller deletes it
-     * (single use) in the same transaction as what the code unlocks.
+     * Checks the code. On success it returns the row as it was checked; the
+     * caller passes it to consume() in the same transaction as what the code
+     * unlocks (single use).
      *
      * Every check first takes one try with a single conditional UPDATE
      * (attempts + 1 only while attempts < 5), so parallel requests can't get
@@ -119,7 +120,9 @@ final class EmailCodes
             // A right code costs nothing. > 0: a new code may have reset the count meanwhile.
             EmailCode::whereKey($row->id)->where('attempts', '>', 0)->decrement('attempts');
 
-            return $row->refresh();
+            // Not refresh(): a resend may have replaced the code since it was read, and
+            // consume() must compare against the hash that was actually checked.
+            return $row;
         }
 
         if ((int) EmailCode::whereKey($row->id)->value('attempts') < self::MAX_ATTEMPTS) {
@@ -127,6 +130,23 @@ final class EmailCodes
         }
         self::lock($row->id, $now);   // the 5th wrong try
         throw new ApiException(429, self::TOO_MANY);
+    }
+
+    /**
+     * Uses up the code check() accepted. Call it inside the transaction that does
+     * what the code unlocks. It deletes the row only if it still holds the code
+     * that was checked: if a resend replaced it between check() and here (review
+     * of #128), nothing is deleted, the new code stays usable, and this throws,
+     * so the caller's transaction rolls back (no account, no new password).
+     *
+     * @throws ApiException 400 the code was replaced meanwhile
+     */
+    public static function consume(EmailCode $checked): void
+    {
+        $deleted = EmailCode::whereKey($checked->id)->where('code_hash', $checked->code_hash)->delete();
+        if ($deleted !== 1) {
+            throw new ApiException(400, self::WRONG_CODE);
+        }
     }
 
     /**
