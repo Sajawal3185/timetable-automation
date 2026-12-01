@@ -128,11 +128,28 @@ php artisan admin:create you@gmail.com "Your Name"
 ```
 
 Use a **personal** email: NUML emails are refused, they are for student
-accounts. The password is asked at a hidden prompt and only its hash is saved;
-never put it in a command, a seeder or git. A forgotten admin password: use
-"Forgot password?" on the admin login page; the code goes to that personal email.
-(Another admin can't set it: `PUT /api/admin/users/{id}` refuses a password for
-an admin or for any account with an email.)
+accounts. It asks you to type the email again (a typo would send your reset
+codes to a stranger), then shows the database (driver / host / name) and asks
+**"Write to this database?"**: check it before answering yes. The password is
+asked twice at a hidden prompt and only its hash is saved; never put it in a
+command, a seeder or git. Run it on staging now, and again on production after
+the cutover (the databases are separate).
+
+A forgotten admin password:
+
+1. **"Forgot password?"** on the admin login page; the code goes to that
+   personal email.
+2. If the email doesn't arrive (forgot-password answers the same even when
+   sending fails), from a terminal pointed at that database:
+
+   ```
+   php artisan admin:reset-password you@gmail.com
+   ```
+
+   Same checks and hidden prompt; that admin's older sessions are logged out.
+
+Another admin can't set it through the website: `PUT /api/admin/users/{id}`
+refuses a password for an admin or for any account with an email.
 
 ## Notes
 

@@ -2,15 +2,14 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\AsksAdminDetails;
 use App\Models\User;
-use App\Rules\MaxBytes;
 use App\Rules\NoNulByte;
 use App\Services\Security;
 use App\Support\Identifiers;
 use App\Support\Roles;
 use Illuminate\Console\Command;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -22,16 +21,24 @@ use Illuminate\Support\Facades\Validator;
  * The password is typed at a hidden prompt and only its bcrypt hash is saved:
  * it is never an argument (shell history), never in a seeder, never in git.
  * Each admin should run it for themselves, or change the password afterwards.
+ * A lost password: Forgot password on the admin login (code to this email), or
+ * php artisan admin:reset-password on the server.
  *
  *   php artisan admin:create you@gmail.com "Your Name"
  */
 class AdminCreate extends Command
 {
+    use AsksAdminDetails;
+
     protected $signature = 'admin:create {email : A personal (non-NUML) email; also the login} {name : The name shown in the app}';
 
     protected $description = 'Create an admin account (personal email, password asked at a hidden prompt)';
 
-    /** numl.edu.pk, numls.edu.pk, numlit.edu.pk and their subdomains. */
+    /**
+     * Any NUML domain or subdomain: numl.edu.pk, numls.edu.pk, numlit.edu.pk,
+     * isb.numl.edu.pk... Broad on purpose: a campus we don't know yet is still
+     * NUML, and NUML addresses are for student accounts (review of #132).
+     */
     private const NUML_DOMAIN = '/(^|\.)numl[a-z]*\.edu\.pk$/D';
 
     public function handle(): int
@@ -39,13 +46,14 @@ class AdminCreate extends Command
         $email = Identifiers::normalize((string) $this->argument('email'));
         $name = trim((string) $this->argument('name'));
 
-        if ($name === '' || mb_strlen($name) > 100) {
-            $this->error('The name must be 1 to 100 characters.');
+        $nameErrors = Validator::make(['name' => $name], ['name' => ['required', 'string', 'max:100', new NoNulByte]])->errors();
+        if ($nameErrors->isNotEmpty()) {
+            $this->error('The name must be 1 to 100 characters, with no NUL byte.');
 
             return self::FAILURE;
         }
         if (strlen($email) > 150 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            $this->error("\"$email\" is not an email address.");
+            $this->error("\"$email\" is not an email address (150 characters at most).");
 
             return self::FAILURE;
         }
@@ -59,26 +67,21 @@ class AdminCreate extends Command
 
             return self::FAILURE;
         }
+        if ($this->needsATerminal()) {
+            return self::FAILURE;
+        }
 
-        if (! $this->input->isInteractive()) {
-            $this->error('Run this in a terminal: the password is asked at a hidden prompt.');
+        // A typo would send this account's reset codes to a stranger's inbox.
+        if (Identifiers::normalize((string) $this->ask('Type the email again')) !== $email) {
+            $this->error('The two emails are not the same. Nothing was saved.');
 
             return self::FAILURE;
         }
-        // Which database, so nobody makes an account on staging by mistake (.env's DB_URL).
-        $this->line('Database: '.DB::connection()->getDriverName().' / '.DB::connection()->getDatabaseName());
-
-        $password = (string) $this->secret('Password (8+ characters, not shown)');
-        $errors = Validator::make(['password' => $password],
-            ['password' => ['required', 'string', 'min:8', new MaxBytes, new NoNulByte]])->errors();
-        if ($errors->isNotEmpty()) {
-            $this->error($errors->first('password'));
-
+        if (! $this->confirmDatabase()) {
             return self::FAILURE;
         }
-        if ((string) $this->secret('Type it again') !== $password) {
-            $this->error('The two passwords are not the same. Nothing was saved.');
-
+        $password = $this->askNewPassword();
+        if ($password === null) {
             return self::FAILURE;
         }
 
@@ -87,7 +90,9 @@ class AdminCreate extends Command
             $user->forceFill([
                 'name' => $name,
                 'identifier' => $email,        // log in with the email
-                'email' => $email,             // forgot-password and admin resets need it
+                'email' => $email,             // Forgot password sends the code here
+                // email_verified_at stays NULL: no code proved this inbox. Nothing
+                // depends on it; it records that this email was typed, not verified.
                 'password_hash' => Security::hashPassword($password),
                 'role' => Roles::ADMIN,
                 'is_active' => true,
