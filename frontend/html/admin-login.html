@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NUML Archive - Admin Login</title>
+  <link rel="stylesheet" href="../css/master.css">
+  <link rel="stylesheet" href="../css/auth.css">
+  <link rel="stylesheet" href="../css/auth-steps.css">
+  <link rel="preload" as="image" href="../images/numl.webp">
+</head>
+<body class="auth-page auth-steps">
+
+  <!-- No signup and no "forgot password" here: admin accounts are made with
+       php artisan admin:create, and another admin resets a lost password. -->
+  <div class="card">
+    <h2>NUML Archive</h2>
+    <p>Admin login</p>
+
+    <form id="loginForm" data-side="admin">
+      <label for="identifier">Email</label>
+      <input type="email" id="identifier" placeholder="Your admin email" autocomplete="username" required>
+
+      <label for="password">Password</label>
+      <input type="password" id="password"
+        placeholder="Enter password" autocomplete="current-password" required>
+
+      <button type="submit">Log in</button>
+      <p class="msg" id="msg" role="alert"></p>
+    </form>
+
+    <p class="hint">Forgot your password? Ask another admin to reset it.</p>
+    <p class="side-switch"><a href="login.html">← Student login</a></p>
+  </div>
+
+  <script src="../js/common.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/auth.js"></script>
+</body>
+</html>

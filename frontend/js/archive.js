@@ -50,7 +50,7 @@
   NUML.openFile = async function (path, filename, mode) {
     const token = NUML.getToken();
     if (!token) {   // logged out in another tab: nothing to fetch with
-      window.location.href = "login.html";
+      window.location.href = NUML.loginPage();
       return;
     }
     // Open the tab now, inside the click, or the browser blocks it as a popup.
@@ -62,7 +62,7 @@
       if (res.status === 401) {
         if (tab) tab.close();   // no empty tab left behind
         NUML.clearToken();
-        window.location.href = "login.html";
+        window.location.href = NUML.loginPage();
         return;
       }
       if (!res.ok) {

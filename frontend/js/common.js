@@ -20,6 +20,8 @@
   const PAGES = {
     home: "index.html",
     login: "login.html",
+    adminLogin: "admin-login.html",
+    signup: "signup.html",
     forgot: "forgot-password.html",
     dashboard: "dashboard.html",
     adminDashboard: "admin-dashboard.html",
@@ -31,7 +33,10 @@
   };
 
   /* Pages that work WITHOUT being logged in. Everything else is protected. */
-  const PUBLIC_PAGES = [PAGES.home, PAGES.login, PAGES.forgot];
+  const PUBLIC_PAGES = [PAGES.home, PAGES.login, PAGES.adminLogin, PAGES.signup, PAGES.forgot];
+
+  /* Admin-only pages: logged out there, you go to the ADMIN login. */
+  const ADMIN_PAGES = [PAGES.adminDashboard, PAGES.review];
 
   /* Links shown in the nav bar / dashboard quick-links, in this order. */
   const NAV_ITEMS = [
@@ -96,31 +101,43 @@
     localStorage.setItem(PROFILES_KEY, JSON.stringify(all));
   }
 
-  /* Admins and HODs (same roles as ADMINS in the backend). This only picks
-     which page to show; the backend must still check the role on every
-     admin endpoint, because anyone can edit localStorage. */
-  const ADMIN_ROLES = ["admin", "hod"];
+  /* The Archive is for students and run by the admins (decided 30 Nov / 1 Dec).
+     HOD is a Timetable role and no longer reviews Archive uploads. This only
+     picks which page to show; the backend checks the role on every admin
+     endpoint, because anyone can edit localStorage. */
+  const ADMIN_ROLES = ["admin"];
 
   function isAdmin(user) {
     return !!user && ADMIN_ROLES.includes(user.role);
   }
 
-  /* Start page after login: admin dashboard for admins and HODs,
-     the normal dashboard for everyone else. */
+  /* Start page after login: the admin dashboard for admins,
+     the student dashboard for everyone else. */
   function homeFor(user) {
     return isAdmin(user) ? PAGES.adminDashboard : PAGES.dashboard;
   }
 
-  function logout() {
+  /* The login page that fits: the admin one on admin pages or for an admin,
+     the student one everywhere else. */
+  function loginPage() {
+    return ADMIN_PAGES.includes(currentPage()) || isAdmin(getUser()) ? PAGES.adminLogin : PAGES.login;
+  }
+
+  function clearSession() {
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(TOKEN_KEY);
-    window.location.href = PAGES.login;
+  }
+
+  function logout() {
+    const target = loginPage();   // before the user is forgotten
+    clearSession();
+    window.location.href = target;
   }
 
   /* Protected page + no session -> login. replace() so Back does not loop. */
   function requireLogin() {
     if (!getUser() || !localStorage.getItem(TOKEN_KEY)) {
-      window.location.replace(PAGES.login);
+      window.location.replace(loginPage());
       return false;
     }
     return true;
@@ -159,7 +176,7 @@
     nav.className = "numl-nav";
     nav.setAttribute("aria-label", "Main navigation");
 
-    // HODs and admins also review student uploads (the backend checks the role).
+    // Admins also review student uploads (the backend checks the role).
     const items = isAdmin(getUser())
       ? [...NAV_ITEMS, { href: PAGES.review, label: "Review Uploads" }]
       : NAV_ITEMS;
@@ -224,6 +241,11 @@
     const here = currentPage();
     if (PUBLIC_PAGES.includes(here)) return;       // login/forgot: nothing to do
     if (!requireLogin()) return;                   // bounce to login, stop here
+    // An admin's home is the admin dashboard (their account is not a student's)
+    if (here === PAGES.dashboard && isAdmin(getUser())) {
+      window.location.replace(PAGES.adminDashboard);
+      return;
+    }
     // Both dashboards have their own header + side menu
     if (here !== PAGES.dashboard && here !== PAGES.adminDashboard) renderNav();
   }
@@ -237,6 +259,6 @@
   window.NUML = {
     PAGES, MIN_PASSWORD, EMAIL_PATTERN,
     parseEmail, getUser, setUser, findProfile, saveProfile,
-    logout, requireLogin, renderQuickLinks, isAdmin, homeFor
+    logout, clearSession, loginPage, requireLogin, renderQuickLinks, isAdmin, homeFor
   };
 })();

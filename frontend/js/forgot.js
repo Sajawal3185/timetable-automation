@@ -1,0 +1,131 @@
+/* ==========================================================================
+   forgot.js  -  forgot-password.html (students). Needs common.js, api.js, auth-steps.js.
+
+   A student resets their own password with a code sent to their NUML email:
+     1. They type their NUML email or ID.
+        POST /api/auth/forgot-password always gives the same answer, so this
+        page can't be used to check who is registered.
+     2. They type the 6-digit code and a new password twice.
+        POST /api/auth/reset-password changes it; the code can't be used again
+        and every old session ends.
+   Admins have no link here: another admin resets a lost admin password.
+   From #86's tt-forgot.js.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  const S = NUML.authSteps;
+  const R = S.RULES;
+  const $ = (id) => document.getElementById(id);
+
+  const steps = { id: $("fpIdStep"), reset: $("fpResetStep"), done: $("fpDone") };
+  let identifier = "";
+  let stopResendWait = () => {};
+
+  function goTo(step) {
+    Object.keys(steps).forEach((k) => { steps[k].hidden = k !== step; });
+    $("fpLinks").hidden = step === "done";
+    const first = steps[step].querySelector("input:not([hidden]), a");
+    if (first) first.focus();
+  }
+
+  function clearPasswords() {
+    $("fpPassword").value = "";
+    $("fpPassword2").value = "";
+  }
+
+  if (S.mockNotice("fpDemo", [steps.id, steps.reset])) return;
+
+  /* ---- Step 1: email or ID ---------------------------------------------- */
+  steps.id.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const msg = $("fpIdMsg");
+    const typed = $("fpId").value.trim().toLowerCase();
+    if (!typed) { S.show(msg, "Enter your NUML email or ID.", true); return; }
+
+    const btn = $("fpIdBtn");
+    btn.disabled = true;
+    S.show(msg, "Sending…");
+    try {
+      await S.post("/api/auth/forgot-password", { identifier: typed });
+      identifier = typed;
+      S.show(msg, "");
+      $("fpIdShown").textContent = identifier;
+      $("fpUsername").value = identifier;   // pairs the new password with the account for password managers
+      $("fpCode").value = "";
+      lockResetForm(false);
+      clearPasswords();
+      S.show($("fpResetMsg"), "");
+      stopResendWait();
+      stopResendWait = S.resendWait($("fpResend"));
+      goTo("reset");
+    } catch (err) {
+      S.show(msg, err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  /* ---- Step 2: code + new password -------------------------------------- */
+
+  /* Locked (5 wrong codes): close the form and the resend button. Forgot-password
+     still answers 202 while locked but sends nothing, so resending can't help. */
+  function lockResetForm(locked) {
+    if (locked) stopResendWait();
+    ["fpCode", "fpPassword", "fpPassword2", "fpResetBtn", "fpResend"].forEach((id) => { $(id).disabled = locked; });
+  }
+
+  $("fpBack").addEventListener("click", () => { stopResendWait(); goTo("id"); });
+
+  $("fpResend").addEventListener("click", async () => {
+    const btn = $("fpResend");
+    const msg = $("fpResetMsg");
+    btn.disabled = true;   // one request at a time
+    try {
+      // Same endpoint as step 1: it sends at most one code a minute.
+      await S.post("/api/auth/forgot-password", { identifier });
+      S.show(msg, "If that account exists, a new code is on its way.");
+      stopResendWait();
+      stopResendWait = S.resendWait(btn);
+    } catch (err) {
+      S.show(msg, err.message, true);
+      btn.disabled = false;
+    }
+  });
+
+  steps.reset.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const msg = $("fpResetMsg");
+    const code = $("fpCode").value.trim();
+
+    if (!new RegExp("^\\d{" + R.CODE_LENGTH + "}$").test(code)) {
+      S.show(msg, "Enter the " + R.CODE_LENGTH + "-digit code from the email.", true);
+      $("fpCode").focus();
+      return;
+    }
+    const pwProblem = S.passwordError($("fpPassword").value, $("fpPassword2").value);
+    if (pwProblem) { S.show(msg, pwProblem, true); $("fpPassword").focus(); return; }
+
+    const btn = $("fpResetBtn");
+    btn.disabled = true;
+    S.show(msg, "Changing…");   // re-enabled on an error below, unless locked
+    try {
+      await S.post("/api/auth/reset-password", { identifier, code, new_password: $("fpPassword").value });
+      stopResendWait();
+      clearPasswords();
+      S.show(msg, "");
+      NUML.clearSession();   // the server ended every old session; forget them here too
+      goTo("done");
+    } catch (err) {
+      if (S.isLockout(err)) {
+        clearPasswords();
+        lockResetForm(true);
+        S.show(msg, S.LOCKED, true);
+        return;
+      }
+      S.show(msg, err.message, true);
+      $("fpCode").select();
+      btn.disabled = false;
+    }
+  });
+})();

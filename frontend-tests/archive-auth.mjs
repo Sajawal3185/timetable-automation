@@ -1,0 +1,187 @@
+// The Archive's login, admin login, signup and forgot password pages (decided
+// 30 Nov: students only; admins on their own page), against a freshly seeded
+// local backend that has test.admin@gmail.com (README.md).
+import { API, open, check, done, choose, submit, sleep, lastCode, login } from "./lib.mjs";
+
+const STUDENT = "numl-f24-55555@numls.edu.pk";
+const ADMIN = process.env.ADMIN_EMAIL || "test.admin@gmail.com";
+const PW = "student-pass-1";
+
+const $ = (d, id) => d.getElementById(id);
+const text = (d, id) => $(d, id).textContent;
+const saved = (w) => JSON.parse(w.localStorage.getItem("numlUser") || "null");
+
+async function tryLogin(page, identifier, password) {
+  const { w, d, errors } = await open(page);
+  $(d, "identifier").value = identifier;
+  $(d, "password").value = password;
+  submit(w, $(d, "loginForm"));
+  await sleep(1500);
+  return { w, d, errors, msg: text(d, "msg"), link: d.querySelector("#msg a") };
+}
+
+console.log("1. Student login: students only");
+{
+  const r = await tryLogin("login.html", "se-9244330", "frontend-test-1");
+  check(saved(r.w) && saved(r.w).role === "student" && r.msg === "", "a student logs in: " + r.msg);
+
+  for (const [who, what] of [["tr-100201", "teacher"], ["hod-100301", "HOD"]]) {
+    const t = await tryLogin("login.html", who, "frontend-test-1");
+    check(/The Archive is for students/.test(t.msg), `a ${what} is turned away: ${t.msg}`);
+    check(!t.w.localStorage.getItem("numlToken") && !saved(t.w), `  and their token is thrown away`);
+  }
+
+  const a = await tryLogin("login.html", ADMIN, "frontend-test-1");
+  check(/admin page/.test(a.msg) && a.link && a.link.getAttribute("href") === "admin-login.html",
+    "an admin is pointed to the admin login: " + a.msg);
+  check(!a.w.localStorage.getItem("numlToken"), "  and nothing is kept");
+
+  const bad = await tryLogin("login.html", "se-9244330", "wrong-password");
+  check(bad.msg === "Wrong email/ID or password", "wrong password: " + bad.msg);
+
+  const { d } = await open("login.html");
+  const hrefs = [...d.querySelectorAll("a")].map((x) => x.getAttribute("href"));
+  check(hrefs.includes("signup.html") && hrefs.includes("forgot-password.html") && hrefs.includes("admin-login.html"),
+    "links: signup, forgot password, admin login");
+  check(!hrefs.some((h) => /from=archive|timetable\/signup/.test(h)), "no more shared Timetable signup links");
+}
+
+console.log("2. Admin login: admins only");
+{
+  const r = await tryLogin("admin-login.html", ADMIN, "frontend-test-1");
+  check(saved(r.w) && saved(r.w).role === "admin", "an admin logs in with a personal email: " + r.msg);
+
+  const s = await tryLogin("admin-login.html", "se-9244330", "frontend-test-1");
+  check(/This login is for admins/.test(s.msg) && s.link && s.link.getAttribute("href") === "login.html",
+    "a student is pointed to the student login: " + s.msg);
+  check(!s.w.localStorage.getItem("numlToken"), "  and nothing is kept");
+
+  const h = await tryLogin("admin-login.html", "hod-100301", "frontend-test-1");
+  check(/This login is for admins/.test(h.msg), "an HOD is not an Archive admin any more: " + h.msg);
+
+  const { d } = await open("admin-login.html");
+  const hrefs = [...d.querySelectorAll("a")].map((x) => x.getAttribute("href"));
+  check(!hrefs.includes("signup.html") && !hrefs.includes("forgot-password.html"), "no signup and no forgot link");
+}
+
+console.log("3. Which login page a logged-out visitor is sent to");
+{
+  const { w } = await open("review-uploads.html");
+  check(w.NUML.loginPage() === "admin-login.html", "review page -> admin login");
+  const p = await open("pastpapers.html");
+  check(p.w.NUML.loginPage() === "login.html", "past papers -> student login");
+  const admin = await login(ADMIN);
+  const a = await open("pastpapers.html", admin);
+  check(a.w.NUML.loginPage() === "admin-login.html", "an admin's session -> admin login (on logout)");
+  check(a.w.NUML.isAdmin({ role: "hod" }) === false, "HOD is not an Archive admin in the page either");
+}
+
+console.log("4. Signup: students only, in the page AND on the server");
+{
+  const { w, d, errors } = await open("signup.html");
+  const tryEmail = async (email) => { $(d, "suEmail").value = email; submit(w, $(d, "suEmailStep")); await sleep(800); return text(d, "suEmailMsg"); };
+  check(/Teachers and HODs get their Timetable account from an admin/.test(await tryEmail("ali.khan@numl.edu.pk")), "a staff email is refused in the page");
+  check(/Signup is for students/.test(await tryEmail("someone@gmail.com")), "a gmail address is refused");
+  check(/not in a format we know/.test(await tryEmail("ali@numlit.edu.pk")), "a non-student @numlit address is refused");
+
+  const direct = await fetch(API + "/api/auth/signup", {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ email: "ali.khan@numl.edu.pk", name: "Ali", department_id: 1, password: PW })
+  });
+  const body = await direct.json();
+  check(direct.status === 400 && /Signup is for students/.test(body.detail), "the server refuses a staff email too: " + direct.status + " " + body.detail);
+
+  await tryEmail(STUDENT.toUpperCase());
+  check(!$(d, "suDetailsStep").hidden, "student email -> details form (any case)");
+  choose(d, "suDept", "Software"); await sleep(50);
+  choose(d, "suSection", "BSSE-5A");
+  $(d, "suName").value = "Test Student";
+  $(d, "suRoll").value = "se-9244330";   // a demo student's roll number
+  $(d, "suPassword").value = PW; $(d, "suPassword2").value = PW + "x";
+  submit(w, $(d, "suDetailsStep")); await sleep(300);
+  check(/don't match/.test(text(d, "suDetailsMsg")), "mismatched passwords are caught in the page");
+  $(d, "suPassword2").value = PW;
+  submit(w, $(d, "suDetailsStep")); await sleep(1500);
+  check(/roll number already has an account/.test(text(d, "suDetailsMsg")), "a taken roll number: " + text(d, "suDetailsMsg"));
+
+  $(d, "suRoll").value = "SE-9255555";
+  submit(w, $(d, "suDetailsStep")); await sleep(2000);
+  check(!$(d, "suCodeStep").hidden, "code step shown: " + text(d, "suDetailsMsg"));
+  check($(d, "suPassword").value === "" && $(d, "suPassword2").value === "", "passwords cleared once sent");
+  check($(d, "suResend").disabled && /\(\d+s\)/.test(text(d, "suResend")), "resend waits: " + text(d, "suResend"));
+
+  const code = lastCode(STUDENT);
+  check(/^\d{6}$/.test(code || ""), "a code was emailed (console log)");
+  $(d, "suCode").value = code === "000000" ? "111111" : "000000";
+  submit(w, $(d, "suCodeStep")); await sleep(1000);
+  check(/wrong or has expired/.test(text(d, "suCodeMsg")), "wrong code: " + text(d, "suCodeMsg"));
+  $(d, "suCode").value = code;
+  submit(w, $(d, "suCodeStep")); await sleep(1500);
+  const user = saved(w);
+  check(user && user.role === "student" && user.identifier === "numl-f24-55555", "logged in as the new student: " + (user && user.identifier));
+  check(!!w.localStorage.getItem("numlToken"), "  with a token");
+  check(errors.length === 0, "no page errors " + errors.join("; "));
+
+  const again = await tryLogin("login.html", "numl-f24-55555", PW);
+  check(saved(again.w) && saved(again.w).role === "student", "the new student can log in on the student page");
+}
+
+console.log("5. Five wrong codes close the code form");
+{
+  const email = "numl-f24-55566@numls.edu.pk";
+  const { w, d } = await open("signup.html");
+  $(d, "suEmail").value = email; submit(w, $(d, "suEmailStep")); await sleep(800);
+  choose(d, "suDept", "Software"); await sleep(50); choose(d, "suSection");
+  $(d, "suName").value = "Locked Out"; $(d, "suRoll").value = "se-9255566";
+  $(d, "suPassword").value = PW; $(d, "suPassword2").value = PW;
+  submit(w, $(d, "suDetailsStep")); await sleep(2000);
+  const good = lastCode(email);
+  const bad = good === "000000" ? "111111" : "000000";
+  for (let i = 0; i < 5; i++) {
+    $(d, "suCode").value = bad;
+    $(d, "suCodeBtn").disabled = false;
+    submit(w, $(d, "suCodeStep")); await sleep(700);
+  }
+  check(/locked for an hour/.test(text(d, "suCodeMsg")), "locked: " + text(d, "suCodeMsg"));
+  check($(d, "suCode").disabled && $(d, "suResend").disabled, "code field and resend closed");
+}
+
+console.log("6. Forgot password");
+{
+  const NEW = "student-pass-2";
+  const { w, d, errors } = await open("forgot-password.html");
+  $(d, "fpId").value = "numl-f24-55555";
+  submit(w, $(d, "fpIdStep")); await sleep(1500);
+  check(!$(d, "fpResetStep").hidden, "code + new password step: " + text(d, "fpIdMsg"));
+  await sleep(300);
+  const code = lastCode(STUDENT);
+  $(d, "fpCode").value = code;
+  $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
+  submit(w, $(d, "fpResetStep")); await sleep(1500);
+  check(!$(d, "fpDone").hidden, "password changed: " + text(d, "fpResetMsg"));
+  check(errors.length === 0, "no page errors " + errors.join("; "));
+  check((await login("numl-f24-55555", NEW)).status === 200, "the new password works");
+  check((await login("numl-f24-55555", PW)).status === 401, "the old one doesn't");
+  const hrefs = [...d.querySelectorAll("a")].map((x) => x.getAttribute("href"));
+  check(hrefs.includes("login.html") && hrefs.includes("signup.html") && !hrefs.some((h) => /timetable/.test(h)), "links stay on the Archive");
+}
+
+console.log("7. Archive review is admin-only on the server");
+{
+  const hod = await login("hod-100301");
+  const r = await fetch(API + "/api/exam-papers?status=pending", { headers: { Authorization: "Bearer " + hod.token, Accept: "application/json" } });
+  check(r.status === 403, "HOD gets 403 on the review queue: " + r.status);
+  const admin = await login(ADMIN);
+  const a = await fetch(API + "/api/exam-papers?status=pending", { headers: { Authorization: "Bearer " + admin.token, Accept: "application/json" } });
+  check(a.status === 200, "an admin gets the queue: " + a.status);
+}
+
+console.log("8. Mock mode: signup and forgot say they need the backend");
+{
+  const s = await open("signup.html", null, { mock: true });
+  check(!$(s.d, "suDemo").hidden && $(s.d, "suEmail").disabled, "signup closed in mock mode");
+  const f = await open("forgot-password.html", null, { mock: true });
+  check(!$(f.d, "fpDemo").hidden && $(f.d, "fpId").disabled, "forgot password closed in mock mode");
+}
+
+done();

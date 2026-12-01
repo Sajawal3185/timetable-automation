@@ -41,14 +41,20 @@
 
     if (res.status === 401 && path !== LOGIN_PATH) {
       NUML.clearToken();
-      if (!location.pathname.endsWith(LOGIN_PAGE)) location.href = LOGIN_PAGE;
+      // the admin login on admin pages (common.js), the student one elsewhere
+      const loginPage = NUML.loginPage ? NUML.loginPage() : LOGIN_PAGE;
+      if (!location.pathname.endsWith(LOGIN_PAGE)) location.href = loginPage;
       throw new Error("Unauthorized");
     }
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.detail || "Request failed");
+      const err = new Error(typeof data.detail === "string" ? data.detail : "Request failed");
       err.status = res.status;
+      err.detail = data.detail;
+      // signup/forgot: a 429 WITH Retry-After is the per-minute limit, without it a lockout
+      const retry = res.headers.get("Retry-After");
+      err.retryAfter = retry == null ? null : Number(retry);
       throw err;
     }
     return data;
