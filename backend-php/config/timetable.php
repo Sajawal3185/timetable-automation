@@ -61,8 +61,10 @@ return [
         // Student-only domains: an address here that fits no pattern is refused (400),
         // never made a teacher.
         'student_domains' => ['numls.edu.pk', 'numlit.edu.pk'],
-        // name@numl.edu.pk: a teacher (only an admin makes anyone HOD or admin).
-        'staff_domains' => ['numl.edu.pk'],
+        // Domains whose emails sign up as a teacher. Empty since 30 Nov: signup is
+        // for students only (the Archive). Staff accounts are made by an admin
+        // (POST /api/auth/users). ['numl.edu.pk'] would reopen teacher self-signup.
+        'staff_domains' => [],
     ],
 
     // --- File uploads (exam papers, lecture materials) ----------------------

@@ -62,6 +62,28 @@ class SignupApiTest extends TestCase
         $this->cs = Department::factory()->create(['name' => 'Computer Science', 'code' => 'CS']);
         $this->sec = Section::factory()->create(['name' => 'BSSE-5A', 'department_id' => $this->se->id]);
         $this->other = Section::factory()->create(['name' => 'BSCS-3B', 'department_id' => $this->cs->id]);
+
+        // Teacher self-signup is off in config/timetable.php (students only, 30 Nov),
+        // but the staff path stays tested, since one config line turns it back on.
+        // The shipped setting is checked in test_signup_is_for_students_only.
+        config(['timetable.signup.staff_domains' => ['numl.edu.pk']]);
+    }
+
+    // ------------------------------------------------------------ students only (the shipped config)
+
+    public function test_signup_is_for_students_only(): void
+    {
+        $shipped = (require config_path('timetable.php'))['signup']['staff_domains'];
+        $this->assertSame([], $shipped);
+        config(['timetable.signup.staff_domains' => $shipped]);
+
+        $res = $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(400);
+        $this->assertSame('Signup is for students. Use your NUML student email (ending in @numls.edu.pk or @numlit.edu.pk).',
+            $res->json('detail'));
+        $this->postJson('/api/auth/resend-code', ['email' => self::STAFF])->assertStatus(400);
+        $this->assertSame([0, []], [PendingSignup::count(), $this->outbox]);
+
+        $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(202);   // students still can
     }
 
     /** Called by the fake sender. */

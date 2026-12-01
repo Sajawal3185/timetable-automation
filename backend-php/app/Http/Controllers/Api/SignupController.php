@@ -33,8 +33,9 @@ use Illuminate\Support\Facades\Log;
  * is emailed and must be typed back. The role is never sent: the email decides
  * (config/timetable.php "signup", decided 28 Nov). A student email
  * (numl-f24-26789@numls.edu.pk, numl-isb-f25-23367@numlit.edu.pk) makes a
- * student; name@numl.edu.pk makes a teacher, with no approval step; a student
- * domain address that fits no student pattern is refused. Only an admin makes
+ * student; a student domain address that fits no student pattern is refused.
+ * Teacher self-signup (name@numl.edu.pk, no approval step) is off since 30 Nov:
+ * signup.staff_domains is empty, so only students sign up. Only an admin makes
  * anyone HOD or admin, and links a teacher account to its teacher record.
  */
 class SignupController extends Controller
@@ -255,13 +256,16 @@ class SignupController extends Controller
 
     // ------------------------------------------------------------------ helpers
 
-    /** The lowercased email, if it is on a NUML domain (student or staff); otherwise 400. */
+    /** The lowercased email, if it is on a signup domain (student, or staff when open); otherwise 400. */
     private function numlEmail(string $raw): string
     {
         $email = Identifiers::normalize($raw);
-        $domains = [...config('timetable.signup.student_domains'), ...config('timetable.signup.staff_domains')];
+        $staff = config('timetable.signup.staff_domains');
+        $domains = [...config('timetable.signup.student_domains'), ...$staff];
         if (! preg_match(self::EMAIL_SHAPE, $email, $m) || ! in_array($m[1], $domains, true)) {
-            abort(400, 'Use your NUML email (ending in @'.implode(', @', $domains).').');
+            abort(400, $staff === []
+                ? 'Signup is for students. Use your NUML student email (ending in @'.implode(' or @', $domains).').'
+                : 'Use your NUML email (ending in @'.implode(', @', $domains).').');
         }
 
         return $email;
