@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="../css/master.css">
   <link rel="stylesheet" href="../css/app.css">
 </head>
-<!-- A student's weekly timetable, inside the Archive with the same login
-     (decided 30 Nov: students don't log in again for their timetable). -->
+<!-- A student's weekly timetable, inside the Archive with the same login:
+     students don't log in again for their timetable. -->
 <body class="pastpapers-page timetable-page">
 
   <header class="page-head">
@@ -26,7 +26,13 @@
       <div class="tt-today-list" id="ttTodayList"></div>
     </section>
 
-    <div class="tt-week" id="ttWeek"></div>
+    <!-- Scrolls sideways on phones: focusable, so the keyboard can scroll it too -->
+    <div class="tt-week" id="ttWeek" role="region" aria-label="This week's classes, Monday to Sunday" tabindex="0"></div>
+
+    <section class="tt-today tt-upcoming" id="ttUpcoming" hidden>
+      <h2>Upcoming makeups</h2>
+      <div class="tt-today-list" id="ttUpcomingList"></div>
+    </section>
   </main>
 
   <footer class="footer">

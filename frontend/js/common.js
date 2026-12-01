@@ -179,10 +179,11 @@
     nav.setAttribute("aria-label", "Main navigation");
 
     // Admins also review student uploads (the backend checks the role).
-    // "My Timetable" is a student's section; admins have the Timetable app.
-    const items = isAdmin(getUser())
-      ? [...NAV_ITEMS.filter((i) => !i.studentsOnly), { href: PAGES.review, label: "Review Uploads" }]
-      : NAV_ITEMS;
+    // "My Timetable" is a student's section: only students see it (staff and
+    // admins have the Timetable app). Admins also get "Review Uploads".
+    const viewer = getUser();
+    const forThem = NAV_ITEMS.filter((i) => !i.studentsOnly || (viewer && viewer.role === "student"));
+    const items = isAdmin(viewer) ? [...forThem, { href: PAGES.review, label: "Review Uploads" }] : forThem;
     items.forEach((item) => {
       const a = document.createElement("a");
       a.href = item.href;

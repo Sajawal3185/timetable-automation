@@ -3,13 +3,17 @@
 
    The student's week, inside the Archive with the SAME login: the Archive's
    token works on the timetable endpoints too (one backend, one account), so
-   there is no second login and no second session (decided 30 Nov).
+   there is no second login and no second session. Students can only READ
+   these endpoints; every write needs a staff role (backend routes).
 
      GET /api/auth/me                         -> their section_id (fresh, in case an admin changed it)
      GET /api/timetable?section_id=<id>       -> weekly classes
-     GET /api/makeup?section_id=<id>          -> scheduled makeup classes (past dates are left out)
+     GET /api/makeup?section_id=<id>          -> makeup classes (the API returns "scheduled" ones only)
      GET /api/courses, /api/rooms, /api/sections, /api/teachers -> names (the
          timetable answers with ids only, as tt-layout.js loadNames does)
+
+   Makeups dated in THIS week (Monday to Sunday) go into the week grid; later
+   ones are listed under "Upcoming makeups"; past ones are left out.
 
    Names go in with textContent, never innerHTML.
    ========================================================================== */
@@ -45,6 +49,10 @@
   const now = new Date();
   const todayName = DAYS[(now.getDay() + 6) % 7];   // getDay(): 0 = Sunday
   const todayDate = localDate(now);
+  // This week: Monday to Sunday, the week today is in.
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const weekEnd = localDate(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6));
+  const dateOf = (m) => (m.class_date ? String(m.class_date).slice(0, 10) : "");   // a datetime would still compare
 
   if (!NUML.API_BASE) {
     fail("Demo mode: your timetable needs the real backend. Set API_BASE in js/api.js.");
@@ -74,7 +82,9 @@
   }
 
   const section = me.section_id;
-  const optional = (p) => NUML.api(p).catch(() => []);   // names only: "#id" if a list fails
+  // Names only. If a list fails, or a course is past the first 500, the card shows
+  // "Course #12" instead of breaking the page: on purpose, the week still shows.
+  const optional = (p) => NUML.api(p).catch(() => []);
   let entries, makeups, courses, rooms, sections, teachers;
   try {
     [entries, makeups, courses, rooms, sections, teachers] = await Promise.all([
@@ -97,11 +107,18 @@
   const teacher = (id) => (id == null ? "No teacher" : (teacherById.get(id) || {}).name || "Teacher #" + id);
   const sectionName = (sectionById.get(section) || {}).name || "Section #" + section;
 
-  // Makeups on a date that has passed are over; one with no date is kept.
-  const upcoming = makeups.filter((m) => !m.class_date || m.class_date >= todayDate);
+  // Past makeups are over. This week's (or one with no date) go into the grid;
+  // later ones are listed below it, so a makeup three weeks away isn't shown as
+  // this Wednesday's class.
+  const thisWeek = makeups.filter((m) => !dateOf(m) || (dateOf(m) >= todayDate && dateOf(m) <= weekEnd));
+  const later = makeups.filter((m) => dateOf(m) > weekEnd)
+    .sort((a, b) => dateOf(a).localeCompare(dateOf(b)) || String(a.start_time).localeCompare(String(b.start_time)));
 
-  const all = entries.map((e) => ({ item: e, makeup: false }))
-    .concat(upcoming.map((m) => ({ item: m, makeup: true })))
+  // A day name the grid doesn't know would be dropped from it; it isn't counted either.
+  const known = (x) => DAYS.includes(x.day_of_week);
+  const weekly = entries.filter(known);
+  const all = weekly.map((e) => ({ item: e, makeup: false }))
+    .concat(thisWeek.filter(known).map((m) => ({ item: m, makeup: true })))
     .sort((a, b) => (dayIndex(a.item.day_of_week) - dayIndex(b.item.day_of_week)) ||
       String(a.item.start_time).localeCompare(String(b.item.start_time)));
 
@@ -113,7 +130,7 @@
     box.appendChild(el("strong", null, course(item.course_id)));
     box.appendChild(el("span", null, "Room: " + room(item.room_id)));
     box.appendChild(el("span", null, teacher(item.teacher_id)));
-    if (x.makeup && item.class_date) box.appendChild(el("small", null, "On " + item.class_date));
+    if (x.makeup && dateOf(item)) box.appendChild(el("small", null, "On " + item.day_of_week + " " + dateOf(item)));
     if (x.makeup && item.reason) box.appendChild(el("small", null, item.reason));
     return box;
   }
@@ -133,14 +150,27 @@
 
   // "Today" at the top: today's classes (a makeup only on its own date).
   const todays = all.filter((x) => x.item.day_of_week === todayName &&
-    (!x.makeup || !x.item.class_date || x.item.class_date === todayDate));
+    (!x.makeup || !dateOf(x.item) || dateOf(x.item) === todayDate));
   const todayList = $("ttTodayList");
   todayList.replaceChildren();
   if (todays.length) todays.forEach((x) => todayList.appendChild(card(x)));
   else todayList.appendChild(el("p", "tt-free", "No classes today."));
   $("ttToday").hidden = false;
 
-  summary.textContent = sectionName + ": " + entries.length + " weekly class" + (entries.length === 1 ? "" : "es") +
-    (upcoming.length ? " and " + upcoming.length + " makeup class" + (upcoming.length === 1 ? "" : "es") : "") + ".";
+  // Makeups after this week, by date.
+  const upcomingBox = $("ttUpcoming");
+  if (later.length) {
+    const list = $("ttUpcomingList");
+    list.replaceChildren();
+    later.forEach((m) => list.appendChild(card({ item: m, makeup: true })));
+    upcomingBox.hidden = false;
+  } else {
+    upcomingBox.hidden = true;
+  }
+
+  const makeupCount = all.filter((x) => x.makeup).length;
+  summary.textContent = sectionName + ": " + weekly.length + " weekly class" + (weekly.length === 1 ? "" : "es") +
+    (makeupCount ? " and " + makeupCount + " makeup class" + (makeupCount === 1 ? "" : "es") + " this week" : "") +
+    (later.length ? "; " + later.length + " later" : "") + ".";
   msg.textContent = "";
 })();

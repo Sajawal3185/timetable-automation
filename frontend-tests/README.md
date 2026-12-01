@@ -8,7 +8,7 @@ from #86.)
 | Script | What it covers |
 |---|---|
 | `archive-auth.mjs` | The Archive's student login (teachers, HODs and admins turned away, token thrown away), the admin login (students and HODs turned away; no signup or forgot link), which login page a logged-out visitor gets, student-only signup (in the page and on the server), a taken roll number, wrong code, 5 wrong codes closing the form, forgot password, HOD 403 on the review queue, mock-mode notice |
-| `my-timetable.mjs` | My Timetable: a student's section week with the Archive login only (names resolved, days in order, today marked, the Today box), another section's student, teachers and admins pointed to the Timetable app, the dashboard links, mock mode. Makeup checks (today's shown, last week's left out) with `WITH_MAKEUPS=1` |
+| `my-timetable.mjs` | My Timetable: a student's section week with the Archive login only (names resolved, days in order, today marked, the Today box), another section's student, teachers and admins pointed to the Timetable app, the dashboard links, mock mode. Makeup checks with `WITH_MAKEUPS=1`: this week's in the grid, last week's left out, a later one under Upcoming makeups. Also: a student gets 403 on every timetable/makeup/swap write, and `/api/teachers` gives them only id, name, department |
 
 ## Run them
 
@@ -37,18 +37,24 @@ one admin with a personal email, and nothing else. Never point this at staging.
    Run it from the same shell, so the variables exported above reach it
    (`artisan serve` drops most of them too).
 
-   For the makeup checks in `my-timetable.mjs`, add two makeup classes for
-   section 1 before starting the server (one today, one a week ago), then run
-   it with `WITH_MAKEUPS=1`:
+   For the makeup checks in `my-timetable.mjs`, add three makeup classes for
+   section 1 before starting the server (today, a week ago, and in three
+   weeks), then run it with `WITH_MAKEUPS=1`:
 
    ```bash
    php artisan tinker --execute '$e = App\Models\TimetableEntry::where("section_id", 1)->first();
-     foreach ([[now(), "19:00", "Makeup for the cancelled class"], [now()->subDays(7), "19:30", "Old makeup"]] as [$d, $t, $r])
+     foreach ([[now(), "19:00", "Makeup for the cancelled class"], [now()->subDays(7), "19:30", "Old makeup"],
+               [now()->addDays(21), "18:00", "Makeup in three weeks"]] as [$d, $t, $r])
        DB::table("makeup_classes")->insert(["course_id" => $e->course_id, "section_id" => 1, "teacher_id" => $e->teacher_id,
          "room_id" => $e->room_id, "class_date" => $d->toDateString(), "day_of_week" => $d->format("l"),
          "start_time" => "$t:00", "end_time" => date("H:i:s", strtotime($t) + 3600), "reason" => $r,
          "status" => "scheduled", "created_at" => now()]);'
    ```
+
+   **Same date on both sides:** `now()` here is UTC (`config/app.php`), but the
+   page uses the computer's local date. In Pakistan the two differ between
+   midnight and 5 a.m., and "today's makeup" would then be yesterday's. Run the
+   test with `TZ=UTC` (as in step 2) so both use UTC.
 
    `EMAIL_PROVIDER=console` writes every email to `storage/logs/laravel.log`
    instead of sending it; the scripts read the 6-digit codes from there.
@@ -57,7 +63,8 @@ one admin with a personal email, and nothing else. Never point this at staging.
 
    ```bash
    npm install
-   npm test
+   npm test                                  # both scripts
+   TZ=UTC WITH_MAKEUPS=1 npm run timetable   # My Timetable with the makeup checks
    ```
 
 Each script prints `ok` or `FAIL` per check and ends with `ALL PASSED` or

@@ -1876,6 +1876,8 @@ body.tt-page {
 
 .timetable-page .tt-day h2 { margin: 0 0 10px; font-size: 15px; color: var(--navy); }
 .timetable-page .tt-day.today { outline: 2px solid var(--blue); }
+.timetable-page .tt-week:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 14px; }
+.timetable-page .tt-upcoming { margin: 18px 0 0; border-top-color: #b45309; }
 
 .timetable-page .tt-class {
   display: flex;
@@ -1894,14 +1896,14 @@ body.tt-page {
 .timetable-page .tt-class small { color: var(--muted); }
 .timetable-page .tt-time { font-weight: 700; color: var(--blue); }
 
-.timetable-page .tt-class.makeup { border-left-color: #d97706; background: #fff7ed; }
+.timetable-page .tt-class.makeup { border-left-color: #b45309; background: #fff7ed; }
 .timetable-page .tt-tag {
   width: fit-content;
   padding: 1px 8px;
   font-size: 11px;
   font-weight: 700;
   color: white;
-  background: #d97706;
+  background: #b45309;   /* about 5:1 with white text (WCAG AA) */
   border-radius: 10px;
 }
 
