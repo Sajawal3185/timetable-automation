@@ -1,14 +1,16 @@
 /* ==========================================================================
-   forgot.js  -  forgot-password.html (students). Needs common.js, api.js, auth-steps.js.
+   forgot.js  -  forgot-password.html. Needs common.js, api.js, auth-steps.js.
 
-   A student resets their own password with a code sent to their NUML email:
+   A student resets their own password with a code sent to their NUML email.
+   Admins come here from the admin login (?for=admin): the code goes to their
+   personal email, and the page leads back to the admin login. (Another admin
+   can't set an admin's password: #128 refuses it for any account with an email.)
      1. They type their NUML email or ID.
         POST /api/auth/forgot-password always gives the same answer, so this
         page can't be used to check who is registered.
      2. They type the 6-digit code and a new password twice.
         POST /api/auth/reset-password changes it; the code can't be used again
         and every old session ends.
-   Admins have no link here: another admin resets a lost admin password.
    From #86's tt-forgot.js.
    ========================================================================== */
 (function () {
@@ -19,6 +21,14 @@
   const $ = (id) => document.getElementById(id);
 
   const steps = { id: $("fpIdStep"), reset: $("fpResetStep"), done: $("fpDone") };
+
+  // From the admin login: back to it, and no student signup link.
+  if (new URLSearchParams(window.location.search).get("for") === "admin") {
+    document.querySelectorAll("[data-login-link]").forEach((a) => { a.href = NUML.PAGES.adminLogin; });
+    $("fpSignup").hidden = true;
+    $("fpIdLabel").textContent = "Email";
+    $("fpId").placeholder = "Your admin email";
+  }
   let identifier = "";
   let stopResendWait = () => {};
 

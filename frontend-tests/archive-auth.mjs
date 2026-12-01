@@ -16,7 +16,9 @@ async function tryLogin(page, identifier, password) {
   $(d, "identifier").value = identifier;
   $(d, "password").value = password;
   submit(w, $(d, "loginForm"));
-  await sleep(1500);
+  // until the page answers (a message, or a saved user); a cold server can take a few seconds
+  for (let i = 0; i < 60 && !text(d, "msg") && !saved(w); i++) await sleep(100);
+  await sleep(100);
   return { w, d, errors, msg: text(d, "msg"), link: d.querySelector("#msg a") };
 }
 
@@ -61,7 +63,8 @@ console.log("2. Admin login: admins only");
 
   const { d } = await open("admin-login.html");
   const hrefs = [...d.querySelectorAll("a")].map((x) => x.getAttribute("href"));
-  check(!hrefs.includes("signup.html") && !hrefs.includes("forgot-password.html"), "no signup and no forgot link");
+  check(!hrefs.includes("signup.html"), "no signup link");
+  check(hrefs.includes("forgot-password.html?for=admin"), "a forgot link for admins");
 }
 
 console.log("3. Which login page a logged-out visitor is sent to");
@@ -166,12 +169,31 @@ console.log("6. Forgot password");
   check(hrefs.includes("login.html") && hrefs.includes("signup.html") && !hrefs.some((h) => /timetable/.test(h)), "links stay on the Archive");
 }
 
+console.log("6b. An admin resets their own password (code to the personal email)");
+{
+  const NEW = "admin-pass-2";
+  const { w, d, errors } = await open("forgot-password.html?for=admin");
+  const hrefs = [...d.querySelectorAll("a:not([hidden])")].map((x) => x.getAttribute("href"));
+  check(hrefs.includes("admin-login.html") && !hrefs.includes("login.html"), "links lead back to the admin login");
+  check(d.getElementById("fpSignup").hidden, "no student signup link");
+  $(d, "fpId").value = ADMIN;
+  submit(w, $(d, "fpIdStep")); await sleep(1500);
+  $(d, "fpCode").value = lastCode(ADMIN);
+  $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
+  submit(w, $(d, "fpResetStep")); await sleep(1500);
+  check(!$(d, "fpDone").hidden, "admin password changed: " + text(d, "fpResetMsg"));
+  check(errors.length === 0, "no page errors " + errors.join("; "));
+  const r = await tryLogin("admin-login.html", ADMIN, NEW);
+  check(saved(r.w) && saved(r.w).role === "admin", "the admin logs in with the new password");
+  check((await login(ADMIN)).status === 401, "the old one doesn't");
+}
+
 console.log("7. Archive review is admin-only on the server");
 {
   const hod = await login("hod-100301");
   const r = await fetch(API + "/api/exam-papers?status=pending", { headers: { Authorization: "Bearer " + hod.token, Accept: "application/json" } });
   check(r.status === 403, "HOD gets 403 on the review queue: " + r.status);
-  const admin = await login(ADMIN);
+  const admin = await login(ADMIN, "admin-pass-2");
   const a = await fetch(API + "/api/exam-papers?status=pending", { headers: { Authorization: "Bearer " + admin.token, Accept: "application/json" } });
   check(a.status === 200, "an admin gets the queue: " + a.status);
 }

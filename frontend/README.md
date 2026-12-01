@@ -30,9 +30,9 @@ The Archive is for students and run by the admins.
 | Page | Who | Notes |
 |---|---|---|
 | `login.html` | students | turns admins to `admin-login.html`, teachers/HODs to the Timetable |
-| `admin-login.html` | admins | personal emails; no signup, no forgot link (another admin resets) |
+| `admin-login.html` | admins | personal emails; no signup; "Forgot password?" sends the code to that personal email |
 | `signup.html` | students | NUML student email only, code by email; the server refuses the rest |
-| `forgot-password.html` | students | code to the account's email |
+| `forgot-password.html` | students; admins with `?for=admin` | code to the account's email; `?for=admin` leads back to the admin login |
 
 Both login pages call the same `POST /api/auth/login` and check the role the
 server returns; a wrong-side login's token is thrown away. The role comes from
