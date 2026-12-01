@@ -11,8 +11,9 @@
 </head>
 <body class="auth-page auth-steps">
 
-  <!-- No signup and no "forgot password" here: admin accounts are made with
-       php artisan admin:create, and another admin resets a lost password. -->
+  <!-- No signup here: admin accounts are made with php artisan admin:create.
+       A lost password goes through Forgot password: the code is sent to the
+       admin's personal email (another admin can't set it, see #128). -->
   <div class="card">
     <h2>NUML Archive</h2>
     <p>Admin login</p>
@@ -29,7 +30,7 @@
       <p class="msg" id="msg" role="alert"></p>
     </form>
 
-    <p class="hint">Forgot your password? Ask another admin to reset it.</p>
+    <a href="forgot-password.html?for=admin" class="forgot">Forgot password?</a>
     <p class="side-switch"><a href="login.html">← Student login</a></p>
   </div>
 
