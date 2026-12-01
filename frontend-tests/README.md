@@ -8,6 +8,7 @@ from #86.)
 | Script | What it covers |
 |---|---|
 | `archive-auth.mjs` | The Archive's student login (teachers, HODs and admins turned away, token thrown away), the admin login (students and HODs turned away; no signup or forgot link), which login page a logged-out visitor gets, student-only signup (in the page and on the server), a taken roll number, wrong code, 5 wrong codes closing the form, forgot password, HOD 403 on the review queue, mock-mode notice |
+| `my-timetable.mjs` | My Timetable: a student's section week with the Archive login only (names resolved, days in order, today marked, the Today box), another section's student, teachers and admins pointed to the Timetable app, the dashboard links, mock mode. Makeup checks (today's shown, last week's left out) with `WITH_MAKEUPS=1` |
 
 ## Run them
 
@@ -35,6 +36,19 @@ one admin with a personal email, and nothing else. Never point this at staging.
 
    Run it from the same shell, so the variables exported above reach it
    (`artisan serve` drops most of them too).
+
+   For the makeup checks in `my-timetable.mjs`, add two makeup classes for
+   section 1 before starting the server (one today, one a week ago), then run
+   it with `WITH_MAKEUPS=1`:
+
+   ```bash
+   php artisan tinker --execute '$e = App\Models\TimetableEntry::where("section_id", 1)->first();
+     foreach ([[now(), "19:00", "Makeup for the cancelled class"], [now()->subDays(7), "19:30", "Old makeup"]] as [$d, $t, $r])
+       DB::table("makeup_classes")->insert(["course_id" => $e->course_id, "section_id" => 1, "teacher_id" => $e->teacher_id,
+         "room_id" => $e->room_id, "class_date" => $d->toDateString(), "day_of_week" => $d->format("l"),
+         "start_time" => "$t:00", "end_time" => date("H:i:s", strtotime($t) + 3600), "reason" => $r,
+         "status" => "scheduled", "created_at" => now()]);'
+   ```
 
    `EMAIL_PROVIDER=console` writes every email to `storage/logs/laravel.log`
    instead of sending it; the scripts read the 6-digit codes from there.

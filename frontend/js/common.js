@@ -29,7 +29,8 @@
     lectures: "lecture.html",
     resources: "tools-resources.html",
     gpa: "gpacal.html",
-    review: "review-uploads.html"
+    review: "review-uploads.html",
+    timetable: "my-timetable.html"
   };
 
   /* Pages that work WITHOUT being logged in. Everything else is protected. */
@@ -44,7 +45,8 @@
     { href: PAGES.papers, label: "Past Papers", desc: "Search and upload midterm / final papers" },
     { href: PAGES.lectures, label: "Lecture Slides", desc: "Browse slides by subject and year" },
     { href: PAGES.resources, label: "Software Resources", desc: "Download tools and setup steps" },
-    { href: PAGES.gpa, label: "GPA Calculator", desc: "Semester GPA and cumulative CGPA" }
+    { href: PAGES.gpa, label: "GPA Calculator", desc: "Semester GPA and cumulative CGPA" },
+    { href: PAGES.timetable, label: "My Timetable", desc: "Your section's week", studentsOnly: true }
   ];
 
   const USER_KEY = "numlUser";          // same key dashboard.js already reads
@@ -177,8 +179,9 @@
     nav.setAttribute("aria-label", "Main navigation");
 
     // Admins also review student uploads (the backend checks the role).
+    // "My Timetable" is a student's section; admins have the Timetable app.
     const items = isAdmin(getUser())
-      ? [...NAV_ITEMS, { href: PAGES.review, label: "Review Uploads" }]
+      ? [...NAV_ITEMS.filter((i) => !i.studentsOnly), { href: PAGES.review, label: "Review Uploads" }]
       : NAV_ITEMS;
     items.forEach((item) => {
       const a = document.createElement("a");

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NUML Archive - My Timetable</title>
+
+  <link rel="stylesheet" href="../css/master.css">
+  <link rel="stylesheet" href="../css/app.css">
+</head>
+<!-- A student's weekly timetable, inside the Archive with the same login
+     (decided 30 Nov: students don't log in again for their timetable). -->
+<body class="pastpapers-page timetable-page">
+
+  <header class="page-head">
+    <a href="dashboard.html" class="back-link">← Back to dashboard</a>
+    <h1>My Timetable</h1>
+    <p id="ttSummary">Loading your timetable…</p>
+  </header>
+
+  <main class="page-body">
+    <p class="form-msg" id="ttMsg" role="alert"></p>
+
+    <section class="tt-today" id="ttToday" hidden>
+      <h2>Today</h2>
+      <div class="tt-today-list" id="ttTodayList"></div>
+    </section>
+
+    <div class="tt-week" id="ttWeek"></div>
+  </main>
+
+  <footer class="footer">
+    <b>NUML Archive</b>
+    <span>Student Learning Resources</span>
+  </footer>
+
+  <script src="../js/common.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/my-timetable.js"></script>
+</body>
+</html>
