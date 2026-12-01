@@ -19,8 +19,9 @@ use Tests\TestCase;
 
 /**
  * Student uploads and their review (new in PHP): a student's upload waits as
- * "pending" until one HOD of the course's department or an admin approves it
- * (decision D1); an unlinked teacher's waits too (D2). Only approved rows are public.
+ * "pending" until an admin approves it (decision D1; HODs reviewed too until the
+ * Archive became admin-run on 1 Dec); an unlinked teacher's waits too (D2).
+ * Only approved rows are public.
  */
 class UploadReviewTest extends TestCase
 {
@@ -82,12 +83,15 @@ class UploadReviewTest extends TestCase
         $this->actAs('teacher');
         $this->getJson("/api/exam-papers/{$paper['id']}")->assertNotFound();
 
-        // the uploader and the reviewers can open it
+        $this->actAs('hod');   // not a reviewer on the Archive
+        $this->getJson("/api/exam-papers/{$paper['id']}")->assertNotFound();
+
+        // the uploader and the admins can open it
         $this->actAs('student');
         $this->getJson("/api/exam-papers/{$paper['id']}")->assertOk()->assertJsonPath('status', 'pending');
         $this->assertSame(Files::pdf(), $this->get("/api/exam-papers/{$paper['id']}/download")->streamedContent());
         $this->assertSame(['Student paper'], $this->titles('student', '/api/exam-papers?mine=true'));
-        $this->actAs('hod');
+        $this->actAs('admin');
         $this->getJson("/api/exam-papers/{$paper['id']}")->assertOk();
     }
 
@@ -120,28 +124,26 @@ class UploadReviewTest extends TestCase
 
     // ------------------------------------------------------------ reviewing
 
-    public function test_the_departments_hod_approves_and_the_student_is_told(): void
+    public function test_an_admin_approves_and_the_student_is_told(): void
     {
-        // made before the upload, so "not other HODs" below could fail
-        $otherHod = User::factory()->role('hod')->create(['department_id' => Department::factory()->create()->id]);
         $id = $this->paper('student', ['title' => 'Student paper'])->json('id');
 
-        // the reviewers were told: every admin and the course department's HOD (not other HODs)
-        $told = Notification::where('type', 'upload_pending')->pluck('user_id')->sort()->values()->all();
-        $this->assertSame(collect([$this->people['admin']->id, $this->people['hod']->id])->sort()->values()->all(), $told);
+        // the reviewers were told: every admin, and no HOD (not even the course department's)
+        $told = Notification::where('type', 'upload_pending')->pluck('user_id')->all();
+        $this->assertSame([$this->people['admin']->id], $told);
         $this->assertStringContainsString('"Student paper" (CS101) by Student', Notification::where('type', 'upload_pending')->first()->message);
 
-        $this->actAs('teacher');
-        $this->postJson("/api/exam-papers/$id/approve")->assertForbidden();
-        $this->asUser($otherHod);
-        $this->postJson("/api/exam-papers/$id/approve")->assertForbidden()
-            ->assertExactJson(['detail' => "Only an admin or the course department's HOD can review this exam paper"]);
+        foreach (['teacher', 'hod'] as $who) {   // the course department's HOD too
+            $this->actAs($who);
+            $this->postJson("/api/exam-papers/$id/approve")->assertForbidden();
+            $this->postJson("/api/exam-papers/$id/reject")->assertForbidden();
+        }
 
-        $this->actAs('hod');
+        $this->actAs('admin');
         $this->postJson("/api/exam-papers/$id/approve")->assertOk()
             ->assertJsonPath('status', 'approved')->assertJsonPath('review_note', null);
         $this->assertNotNull(ExamPaper::find($id)->reviewed_at);
-        $this->assertSame($this->people['hod']->id, ExamPaper::find($id)->reviewed_by);
+        $this->assertSame($this->people['admin']->id, ExamPaper::find($id)->reviewed_by);
         $this->postJson("/api/exam-papers/$id/approve")->assertStatus(409)->assertExactJson(['detail' => 'This exam paper is already approved']);
 
         $this->assertSame(['Student paper'], $this->titles('teacher2', '/api/exam-papers'));   // now public
@@ -184,11 +186,10 @@ class UploadReviewTest extends TestCase
         $this->paper('student', ['title' => 'CS paper', 'course_id' => $csCourse->id]);
 
         $this->assertSame(['CS paper', 'SE paper'], $this->titles('admin', '/api/exam-papers?status=pending'));
-        $this->assertSame(['SE paper'], $this->titles('hod', '/api/exam-papers?status=pending'));   // own department only
-        foreach (['student', 'teacher'] as $who) {
+        foreach (['student', 'teacher', 'hod'] as $who) {
             $this->actAs($who);
             $this->getJson('/api/exam-papers?status=pending')->assertForbidden()
-                ->assertExactJson(['detail' => 'Only an HOD or admin can see uploads waiting for review']);
+                ->assertExactJson(['detail' => 'Only an admin can see uploads waiting for review']);
         }
         $this->actAs('admin');
         $this->getJson('/api/exam-papers?status=bogus')->assertStatus(422);
@@ -234,12 +235,11 @@ class UploadReviewTest extends TestCase
 
     // ------------------------------------------------------------ added after review (#126)
 
-    public function test_another_departments_hod_cannot_open_or_delete_a_pending_upload(): void
+    public function test_an_hod_cannot_open_or_delete_a_pending_upload(): void
     {
         $id = $this->paper('student')->json('id');
-        $otherHod = User::factory()->role('hod')->create(['department_id' => Department::factory()->create()->id]);
 
-        $this->asUser($otherHod);
+        $this->actAs('hod');   // the course department's own HOD
         $this->getJson("/api/exam-papers/$id")->assertNotFound();
         $this->get("/api/exam-papers/$id/download", self::JSON)->assertNotFound();
         $this->deleteJson("/api/exam-papers/$id")->assertNotFound();   // not 403: it does not exist for them
@@ -247,10 +247,12 @@ class UploadReviewTest extends TestCase
         $this->deleteJson("/api/exam-papers/$id")->assertNotFound();
         $this->assertNotNull(ExamPaper::find($id));
 
-        // an approved one is as before: any HOD or admin may delete it
+        // an approved one: an HOD still may not delete it, an admin may
         $this->actAs('admin');
         $this->postJson("/api/exam-papers/$id/approve")->assertOk();
-        $this->asUser($otherHod);
+        $this->actAs('hod');
+        $this->deleteJson("/api/exam-papers/$id")->assertForbidden();
+        $this->actAs('admin');
         $this->deleteJson("/api/exam-papers/$id")->assertNoContent();
     }
 
@@ -278,9 +280,10 @@ class UploadReviewTest extends TestCase
     {
         $id = $this->paper('student')->json('id');
 
-        $this->actAs('hod');
+        $this->actAs('admin');
         $this->postJson("/api/exam-papers/$id/reject", ['note' => 'Wrong course'])->assertOk();
-        $this->actAs('admin');   // a second reviewer who still had the old page open
+        // a second admin who still had the old page open
+        $this->asUser(User::factory()->role('admin')->create());
         $this->postJson("/api/exam-papers/$id/reject", ['note' => 'Blurry'])->assertStatus(409)
             ->assertExactJson(['detail' => 'This exam paper is already rejected']);
         $this->assertSame('Wrong course', ExamPaper::find($id)->review_note);
@@ -304,13 +307,13 @@ class UploadReviewTest extends TestCase
     {
         $id = $this->material('student', ['instructor_name' => 'dr ahmed'])->json('id');
 
-        $this->actAs('hod');
+        $this->actAs('admin');
         $this->postJson("/api/lecture-materials/$id/approve", ['instructor_name' => str_repeat('x', 101)])->assertStatus(422);
         $this->postJson("/api/lecture-materials/$id/approve", ['instructor_name' => '  Dr. Ahmed Raza '])->assertOk()
             ->assertJsonPath('status', 'approved')->assertJsonPath('instructor_name', 'Dr. Ahmed Raza');
 
         $other = $this->material('student', ['instructor_name' => 'Dr. Teacher'])->json('id');
-        $this->actAs('hod');
+        $this->actAs('admin');
         $this->postJson("/api/lecture-materials/$other/approve")->assertOk()->assertJsonPath('instructor_name', 'Dr. Teacher');   // kept
     }
 

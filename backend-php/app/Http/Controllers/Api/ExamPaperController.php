@@ -26,7 +26,7 @@ use Throwable;
  *   GET    /api/exam-papers                 search + filter (course_id, term, exam_type, year, q), X-Total-Count
  *   GET    /api/exam-papers/{id}
  *   GET    /api/exam-papers/{id}/download   the file, always as an attachment
- *   DELETE /api/exam-papers/{id}            the uploader or an admin/HOD
+ *   DELETE /api/exam-papers/{id}            the uploader or an admin
  */
 class ExamPaperController extends Controller
 {
@@ -68,7 +68,7 @@ class ExamPaperController extends Controller
         return (new ExamPaperResource($paper->refresh()))->response()->setStatusCode(201);
     }
 
-    /** HOD of the course's department or an admin: make a pending (or rejected) paper public. */
+    /** An admin: make a pending (or rejected) paper public. */
     public function approve(Request $request, int $paperId): ExamPaperResource
     {
         $paper = $this->find($paperId);   // 404 before 422
@@ -77,7 +77,7 @@ class ExamPaperController extends Controller
         return new ExamPaperResource(UploadReview::decide($paper, $request->user(), true, null, 'exam paper', $data['instructor_name'] ?? null));
     }
 
-    /** HOD of the course's department or an admin: refuse a pending paper, with an optional note. */
+    /** An admin: refuse a pending paper, with an optional note. */
     public function reject(Request $request, int $paperId): ExamPaperResource
     {
         $paper = $this->find($paperId);   // 404 before 422
@@ -142,7 +142,7 @@ class ExamPaperController extends Controller
     {
         $paper = $this->findVisible($request, $paperId);   // hidden rows are a 404 here too
         if (! ArchiveAccess::canDelete($request->user(), $paper->uploaded_by)) {
-            abort(403, 'Only the uploader or an admin/HOD can delete this paper');
+            abort(403, 'Only the uploader or an admin can delete this paper');
         }
         $path = $paper->file_path;
         $paper->delete();
