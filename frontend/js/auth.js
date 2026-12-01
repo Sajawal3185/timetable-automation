@@ -65,19 +65,30 @@
       return;
     }
 
+    // A failed or refused login leaves the session that was there (another tab
+    // may be using it); only the token THIS attempt got is thrown away.
+    const before = { token: NUML.getToken(), user: NUML.getUser() };
+    function putBack() {
+      NUML.clearSession();
+      if (before.token) NUML.setToken(before.token);
+      if (before.user) NUML.setUser(before.user);
+    }
+
     const btn = loginForm.querySelector("button[type=submit]");
     btn.disabled = true;
+    let tokenSet = false;
     try {
       const data = await NUML.api("/api/auth/login", {
         method: "POST",
         body: { identifier, password }
       });
       NUML.setToken(data.token);
+      tokenSet = true;
       const me = await NUML.api("/api/auth/me");
 
       const no = refusal(me.role);
       if (no) {
-        NUML.clearSession();   // the token is thrown away, nothing is kept
+        putBack();   // the refused token is thrown away
         document.getElementById("password").value = "";
         showError(no.text, no.link, no.label);
         return;
@@ -85,7 +96,7 @@
       NUML.setUser(me);
       window.location.href = NUML.homeFor(me);
     } catch (err) {
-      NUML.clearSession();
+      if (tokenSet) putBack();
       showError(err.status === 401
         ? (side === "admin" ? "Wrong email or password" : "Wrong email/ID or password")
         : err.status === 429 ? "Too many attempts. Try again in a minute." : "Something went wrong. Try again.");

@@ -28,6 +28,9 @@
     $("fpSignup").hidden = true;
     $("fpIdLabel").textContent = "Email";
     $("fpId").placeholder = "Your admin email";
+    $("fpIntro").textContent = "We'll send a code to your admin email.";
+    $("fpNoEmail").textContent = "If the email doesn't arrive, another admin can't set it for you: " +
+      "it is reset on the server (php artisan admin:reset-password).";
   }
   let identifier = "";
   let stopResendWait = () => {};

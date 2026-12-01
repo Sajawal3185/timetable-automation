@@ -40,16 +40,21 @@
     const res = await fetch(API_BASE + path, Object.assign({}, options, { headers, body }));
 
     if (res.status === 401 && path !== LOGIN_PATH) {
-      NUML.clearToken();
-      // the admin login on admin pages (common.js), the student one elsewhere
+      // the admin login on admin pages or for an admin (common.js), the student
+      // one elsewhere; chosen BEFORE anything is cleared, like logout()
       const loginPage = NUML.loginPage ? NUML.loginPage() : LOGIN_PAGE;
+      NUML.clearToken();
       if (!location.pathname.endsWith(LOGIN_PAGE)) location.href = loginPage;
       throw new Error("Unauthorized");
     }
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(typeof data.detail === "string" ? data.detail : "Request failed");
+      // detail is a sentence; a validation list ([{msg}] or strings) is joined into one
+      const detail = Array.isArray(data.detail)
+        ? data.detail.map((d) => (d && d.msg) || String(d)).join(" ")
+        : data.detail;
+      const err = new Error(typeof detail === "string" && detail ? detail : "Request failed");
       err.status = res.status;
       err.detail = data.detail;
       // signup/forgot: a 429 WITH Retry-After is the per-minute limit, without it a lockout

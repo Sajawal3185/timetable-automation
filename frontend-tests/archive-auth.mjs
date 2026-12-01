@@ -67,6 +67,26 @@ console.log("2. Admin login: admins only");
   check(hrefs.includes("forgot-password.html?for=admin"), "a forgot link for admins");
 }
 
+console.log("2b. A refused login keeps the session another tab is using (review of #133)");
+{
+  const student = await login("se-9244330");
+  const { w, d } = await open("admin-login.html", student);   // a student's session; this page doesn't skip the form for it
+  $(d, "identifier").value = "tr-100201";
+  $(d, "password").value = "frontend-test-1";
+  submit(w, $(d, "loginForm"));
+  for (let i = 0; i < 60 && !text(d, "msg"); i++) await sleep(100);
+  check(/This login is for admins/.test(text(d, "msg")), "the teacher is refused: " + text(d, "msg"));
+  check(w.localStorage.getItem("numlToken") === student.token && saved(w) && saved(w).role === "student",
+    "the student's session is still there");
+
+  $(d, "password").value = "wrong-password";
+  submit(w, $(d, "loginForm"));
+  await sleep(1500);
+  check(w.localStorage.getItem("numlToken") === student.token, "a wrong password doesn't wipe it either");
+  check($(d, "identifier").type === "text" && $(d, "identifier").inputMode === "email",
+    "the admin field is type=text (browsers would block a non-email identifier), inputmode=email");
+}
+
 console.log("3. Which login page a logged-out visitor is sent to");
 {
   const { w } = await open("review-uploads.html");
@@ -186,6 +206,26 @@ console.log("6b. An admin resets their own password (code to the personal email)
   const r = await tryLogin("admin-login.html", ADMIN, NEW);
   check(saved(r.w) && saved(r.w).role === "admin", "the admin logs in with the new password");
   check((await login(ADMIN)).status === 401, "the old one doesn't");
+}
+
+console.log("6c. The pages tell an email lock from the per-address limit by the detail");
+{
+  const { w } = await open("signup.html");
+  const isLockout = w.NUML.authSteps.isLockout;
+  check(isLockout({ status: 429, detail: "Too many attempts. Try again later.", retryAfter: null }), "the lock's detail is a lockout");
+  check(!isLockout({ status: 429, detail: "Too Many Attempts.", retryAfter: null }),
+    "the per-address limit is not, even when Retry-After can't be read (CORS)");
+  check(!isLockout({ status: 429, detail: "Too Many Attempts.", retryAfter: 30 }), "nor with Retry-After");
+
+  w.fetch = async () => new Response(JSON.stringify({ detail: [{ msg: "Name is required." }, "Email is too long."] }), { status: 422 });
+  const message = await w.NUML.api("/api/anything").then(() => "no error", (e) => e.message);
+  check(message === "Name is required. Email is too long.", "a list of errors is shown as one sentence: " + message);
+}
+{
+  const { d } = await open("forgot-password.html?for=admin");
+  check(/admin email/.test(text(d, "fpIntro")) && /admin:reset-password/.test(text(d, "fpNoEmail")), "admin wording on the forgot page");
+  const s2 = await open("forgot-password.html");
+  check(/NUML email/.test(text(s2.d, "fpIntro")) && /ask an admin/.test(text(s2.d, "fpNoEmail")), "student wording, with the no-email line");
 }
 
 console.log("7. Archive review is admin-only on the server");
