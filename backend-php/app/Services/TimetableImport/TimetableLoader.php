@@ -82,8 +82,10 @@ final class TimetableLoader
                     $room = self::firstByName(Room::query(), 'name', $row->room);
                     if ($room === null) {
                         // The file has no capacity: store NULL (unknown), never a made-up number.
-                        // The makeup solver skips such rooms until an admin sets it (PUT /api/rooms/{id}).
-                        $room = Room::create(['name' => $row->room]);
+                        // The makeup solver skips such rooms until someone sets it (PUT /api/rooms/{id}).
+                        // A new room is the importing department's, so its HOD or coordinator
+                        // can set that; an admin makes it shared if other departments use it too.
+                        $room = Room::create(['name' => $row->room, 'department_id' => $dept->id]);
                         $summary->roomsCreated[] = $row->room;
                     }
                     $rooms[$roomKey] = $room;
