@@ -104,7 +104,7 @@ class AuthController extends Controller
         if ($departmentId !== null && ! Department::whereKey($departmentId)->exists()) {
             abort(400, 'Department not found');
         }
-        RoleChange::checkLead(new User(['role' => $data['role'], 'department_id' => $departmentId]));
+        RoleChange::checkLead((new User)->forceFill(['role' => $data['role'], 'department_id' => $departmentId]));
 
         // Friendly early check, so the usual duplicate gets a 409 without hashing first...
         $identifier = Identifiers::normalize($data['identifier']);
@@ -115,7 +115,7 @@ class AuthController extends Controller
         // ...but two requests at the same moment can both pass it; the UNIQUE
         // index then refuses the second, which must be a 409 too, not a 500.
         try {
-            $user = User::create([
+            $user = User::forceCreate([   // role, is_active and password_hash aren't fillable
                 'name' => trim($data['name']),
                 'identifier' => $identifier,
                 'password_hash' => Security::hashPassword($data['password']),
