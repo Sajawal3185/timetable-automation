@@ -71,6 +71,7 @@ Timetable** with the same token (`TTApi.studentToArchive`): no second login.
 | `swaps.html` (request a swap) | no | yes | no (API is teacher-only) | no (same) | no |
 | `swap-approvals.html` (approve/reject, own department) | no | no | start | yes | yes |
 | `makeup.html` (find slots, book) | no | yes | yes | yes | no |
+| `empty-rooms.html` (free rooms at a time: no class, no makeup) | no | yes | yes | yes | yes |
 | `department.html` (My Department: staff, uploads, rooms, events) | no | no | yes, without Staff | start | yes, any department |
 | `admin.html` (link to backend `/docs`) | no | no | no | no | start |
 

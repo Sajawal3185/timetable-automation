@@ -1999,3 +1999,12 @@ body.tt-page {
 .students-page .btn.small + .btn.small { margin-left: 6px; }
 .students-page .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 700px) { .students-page .st-search .upload-grid { grid-template-columns: 1fr; } }
+
+/* ===== Empty Rooms (html/timetable/empty-rooms.html) ===== */
+.rooms-page .er-table-wrap { overflow-x: auto; margin: 0 0 32px; border: 1px solid var(--tt-line); border-radius: 12px; }
+.rooms-page .er-table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px; }
+.rooms-page .er-table th,
+.rooms-page .er-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--tt-line); }
+.rooms-page .er-table thead th { font-size: 13px; color: var(--navy); background: var(--tt-tint); }
+.rooms-page .er-table tbody tr:last-child td { border-bottom: 0; }
+.rooms-page .er-table strong { color: var(--navy); }

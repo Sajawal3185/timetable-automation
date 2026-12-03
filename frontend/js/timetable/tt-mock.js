@@ -375,6 +375,27 @@
     return { status: 200, data: rows.slice(skip, skip + Number(q.limit || 100)).map((r) => pick(r, SHAPES.RoomOut)) };
   });
 
+  // routers/rooms.py empty_rooms(): rooms with no class overlapping [start, end) that
+  // day, neither in the timetable nor (as in PHP) a scheduled makeup. Unknown size last.
+  route("GET", /^\/api\/rooms\/empty$/, (db, req) => {
+    currentUser(db, req.token);
+    const q = req.query;
+    const day = normalizeDay(q.day);
+    if (!day) throw new HttpError(422, "Unrecognised day: '" + (q.day || "") + "'");
+    const time = (t) => (/^\d{1,2}:\d{2}$/.test(String(t || "")) ? String(t).padStart(5, "0") + ":00" : null);
+    const start = time(q.start);
+    const end = time(q.end);
+    if (!start || !end) throw new HttpError(422, "start and end must look like HH:MM");
+    if (end <= start) throw new HttpError(422, "end must be after start");
+    const busy = new Set(db.timetable_entries.concat(db.makeup_classes.filter((m) => m.status === "scheduled"))
+      .filter((e) => e.day_of_week === day && e.start_time < end && e.end_time > start)
+      .map((e) => e.room_id));
+    let rows = db.rooms.filter((r) => !busy.has(r.id));
+    if (q.min_capacity) rows = rows.filter((r) => r.capacity != null && r.capacity >= Number(q.min_capacity));
+    rows.sort((a, b) => ((a.capacity == null) - (b.capacity == null)) || ((a.capacity || 0) - (b.capacity || 0)) || a.name.localeCompare(b.name));
+    return { status: 200, data: rows.map((r) => pick(r, SHAPES.RoomOut)) };
+  });
+
   route("GET", /^\/api\/departments$/, (db, req) => {
     currentUser(db, req.token);
     return { status: 200, data: db.departments.slice().sort((a, b) => a.name.localeCompare(b.name)).map((d) => pick(d, SHAPES.DepartmentOut)) };
