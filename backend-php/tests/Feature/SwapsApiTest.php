@@ -52,6 +52,8 @@ class SwapsApiTest extends TestCase
             'teacher2' => User::factory()->role('teacher')->create(['department_id' => $se->id]),
             'hod' => User::factory()->role('hod')->create(['department_id' => $se->id]),
             'hod_cs' => User::factory()->role('hod')->create(['department_id' => $cs->id]),
+            'coordinator' => User::factory()->role('coordinator')->create(['department_id' => $se->id]),
+            'coordinator_cs' => User::factory()->role('coordinator')->create(['department_id' => $cs->id]),
             'admin' => User::factory()->role('admin')->create(),
         ];
         $secA = Section::factory()->create(['name' => 'BSSE-5A', 'department_id' => $se->id]);
@@ -177,6 +179,15 @@ class SwapsApiTest extends TestCase
         $this->as('admin')->postJson("/api/swap-requests/$sid/approve")->assertOk();             // admin: any department
     }
 
+    public function test_the_departments_coordinator_decides_too(): void
+    {
+        $sid = $this->create()->json('id');
+
+        $this->as('coordinator_cs')->postJson("/api/swap-requests/$sid/approve")->assertForbidden()
+            ->assertExactJson(['detail' => 'You may not decide this swap request']);
+        $this->as('coordinator')->postJson("/api/swap-requests/$sid/approve")->assertOk()->assertJsonPath('status', 'approved');
+    }
+
     public function test_approve_rechecks_conflicts_at_decision_time(): void
     {
         $sid = $this->create()->json('id');   // e1 <-> e3, clean at request time
@@ -232,6 +243,8 @@ class SwapsApiTest extends TestCase
         $this->assertSame([$theirs], $ids('teacher2'));
         $this->assertSame([$mine], $ids('hod'));      // pending only
         $this->assertSame([], $ids('hod_cs'));        // other department
+        $this->assertSame([$mine], $ids('coordinator'));
+        $this->assertSame([], $ids('coordinator_cs'));
         $this->assertSame([$mine], $ids('admin'));
         $this->as('student')->getJson('/api/swap-requests')->assertForbidden();
     }

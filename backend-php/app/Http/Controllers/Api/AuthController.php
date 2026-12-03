@@ -9,6 +9,7 @@ use App\Http\Requests\LoginRequest;
 use App\Http\Resources\UserResource;
 use App\Models\Department;
 use App\Models\User;
+use App\Services\RoleChange;
 use App\Services\Security;
 use App\Support\Identifiers;
 use App\Support\Roles;
@@ -27,8 +28,11 @@ use Illuminate\Http\Request;
  */
 class AuthController extends Controller
 {
-    /** Roles an admin may create. "student" is missing on purpose: students come from the roster. */
-    private const STAFF_ROLES = ['admin', 'hod', 'teacher'];   // sorted, as in the error message
+    /**
+     * Roles an admin may create. "student" is missing on purpose: students come from
+     * the roster; "admin" too: admins come from the `admin:create` command only.
+     */
+    private const STAFF_ROLES = ['coordinator', 'hod', 'teacher'];   // sorted, as in the error message
 
     /**
      * Log in. Same answer for every failure, so nobody can find out which
@@ -88,7 +92,7 @@ class AuthController extends Controller
         return new UserResource($request->user());
     }
 
-    /** Admin creates a teacher, HOD or admin account. */
+    /** Admin creates a teacher, HOD or coordinator account (one HOD and one coordinator per department). */
     public function createUser(CreateUserRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -96,14 +100,11 @@ class AuthController extends Controller
         if (! in_array($data['role'], self::STAFF_ROLES, true)) {
             abort(400, 'role must be one of: '.implode(', ', self::STAFF_ROLES));
         }
-        // A HOD without a department could never decide any swap (BE-07).
         $departmentId = $data['department_id'] ?? null;
-        if ($data['role'] === Roles::HOD && $departmentId === null) {
-            abort(400, 'department_id is required when role is hod');
-        }
         if ($departmentId !== null && ! Department::whereKey($departmentId)->exists()) {
             abort(400, 'Department not found');
         }
+        RoleChange::checkLead(new User(['role' => $data['role'], 'department_id' => $departmentId]));
 
         // Friendly early check, so the usual duplicate gets a 409 without hashing first...
         $identifier = Identifiers::normalize($data['identifier']);
@@ -123,7 +124,9 @@ class AuthController extends Controller
                 'is_active' => true,
             ]);
         } catch (UniqueConstraintViolationException) {
-            abort(409, 'Identifier already exists');
+            // the identifier, or a HOD/coordinator made for the same department a moment ago
+            abort(409, User::where('identifier', $identifier)->exists()
+                ? 'Identifier already exists' : 'Someone else got that role a moment ago. Reload and try again.');
         }
 
         return (new UserResource($user))->response()->setStatusCode(201);

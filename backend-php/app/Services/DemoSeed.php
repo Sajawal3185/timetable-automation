@@ -21,8 +21,9 @@ use InvalidArgumentException;
  * frontend/mock/db/, so pages look the same in mock mode and on the backend.
  *
  *   2 departments, 3 sections, 5 rooms, 6 courses, 4 teachers, 14 timetable entries
- *   7 accounts: admin, HOD (SE), 2 teachers, 2 activated students and 1 student
- *               who has NOT activated yet (for the activation demo)
+ *   8 accounts: admin, HOD (SE), coordinator (SE, teaches no class), 2 teachers,
+ *               2 activated students and 1 student who has NOT activated yet
+ *               (for the activation demo)
  *
  * A plain run is safe to repeat: missing rows are added, existing ones are left
  * alone, and the timetable is only loaded while the seeded sections have none.
@@ -70,6 +71,7 @@ final class DemoSeed
     public const USERS = [
         ['adm-100001', 'Admin Office', 'admin', null, null, true],
         ['hod-100301', 'Ms. Sara Khan', 'hod', 'SE', null, true],
+        ['crd-100302', 'Mr. Kamran Shah', 'coordinator', 'SE', null, true],
         ['tr-100201', 'Dr. Ahmed Raza', 'teacher', 'SE', null, true],
         ['tr-200401', 'Dr. Usman Ali', 'teacher', 'CS', null, true],
         ['se-9244330', 'Ali Hassan', 'student', 'SE', 'BSSE-5A', true],

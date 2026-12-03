@@ -28,8 +28,8 @@ use InvalidArgumentException;
 
 /**
  * Makeup classes (backend/app/routers/makeup.py): find free slots, book one, list them.
- * Staff may search and book: a teacher for themselves, a HOD for their
- * department's teachers, an admin for anyone.
+ * Staff may search and book: a teacher for themselves, a HOD or coordinator for
+ * their department's teachers, an admin for anyone.
  */
 class MakeupController extends Controller
 {
@@ -132,13 +132,13 @@ class MakeupController extends Controller
         return MakeupClassResource::collection($makeups);
     }
 
-    /** 403 unless the user may act for this teacher: themselves, a HOD's own department, or an admin. */
+    /**
+     * 403 unless the user may act for this teacher: themselves, their department's
+     * HOD or coordinator, or an admin.
+     */
     private static function checkBooksFor(User $user, Teacher $teacher): void
     {
-        if ($user->role === Roles::ADMIN || $teacher->user_id === $user->id) {
-            return;
-        }
-        if ($user->role === Roles::HOD && $user->department_id !== null && $user->department_id === $teacher->department_id) {
+        if ($teacher->user_id === $user->id || Roles::managesDepartment($user, $teacher->department_id)) {
             return;
         }
         abort(403, 'You can only book makeup classes for yourself');

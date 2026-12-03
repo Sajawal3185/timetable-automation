@@ -105,7 +105,7 @@ $env:SEED_PASSWORD="<8+ characters, shared with the team privately>"
 php artisan demo:seed
 ```
 
-It prints the 7 demo accounts (admin, HOD, 2 teachers, 3 students); all but the
+It prints the 8 demo accounts (admin, HOD, coordinator, 2 teachers, 3 students); all but the
 last student log in with `SEED_PASSWORD`. Running it again adds nothing. Before
 each demo, `php artisan demo:seed --reset` puts it back to the start: it
 **deletes every swap request, makeup class and notification**, reloads the demo

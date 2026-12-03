@@ -170,15 +170,16 @@ class RoomController extends Controller
     }
 
     /**
-     * Teachers by name, for teacher names in the timetable and the admin's
+     * Teachers by name, for teacher names in the timetable and the users screen's
      * "link this account" picker. user_id (null while no account is linked) and
-     * ?unlinked are for admins only: other users get id, name, department_id.
+     * ?unlinked are for admins and coordinators (who use that screen): other users
+     * get id, name, department_id.
      * Not in FastAPI.
      */
     public function teachers(Request $request): JsonResponse
     {
         $q = $request->validate(['department_id' => ['nullable', 'integer'], 'unlinked' => ['sometimes', 'in:true,false,1,0']]);
-        $admin = $request->user()->role === Roles::ADMIN;
+        $admin = in_array(Roles::of($request->user()), [Roles::ADMIN, Roles::COORDINATOR], true);
 
         $rows = Teacher::orderBy('name')->orderBy('id')
             ->when($q['department_id'] ?? null, fn (Builder $b, $id) => $b->where('department_id', $id))

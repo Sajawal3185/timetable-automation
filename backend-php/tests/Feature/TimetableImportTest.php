@@ -62,7 +62,7 @@ class TimetableImportTest extends TestCase
 
     public function test_import_for_real_then_again(): void
     {
-        $this->asRole('hod');
+        $this->asRole('hod', ['department_id' => $this->dept->id]);
         $send = fn () => $this->upload(['department_code' => 'SE', 'dry_run' => 'false'], 'se.xlsx', Workbooks::apiFlat())->assertOk()->json();
 
         $first = $send();
@@ -73,6 +73,21 @@ class TimetableImportTest extends TestCase
         $second = $send();
         $this->assertSame([0, 2], [$second['entries_created'], $second['entries_skipped_existing']]);
         $this->assertSame(2, TimetableEntry::count());
+    }
+
+    public function test_hod_and_coordinator_import_only_their_own_department(): void
+    {
+        $cs = Department::factory()->create(['name' => 'Computer Science', 'code' => 'CS']);
+        foreach (['hod', 'coordinator'] as $role) {
+            $this->asRole($role, ['department_id' => $cs->id]);
+            $this->upload(['department_code' => 'SE'], 'se.xlsx', Workbooks::apiFlat())->assertForbidden()
+                ->assertExactJson(['detail' => "You can only upload your own department's timetable"]);
+        }
+        // a department with no row yet (IT) is admins only: nobody runs it
+        $this->upload(['department_code' => 'IT'], 'it.xlsx', Workbooks::apiFlat())->assertForbidden();
+
+        $this->asRole('coordinator', ['department_id' => $this->dept->id]);
+        $this->upload(['department_code' => 'se'], 'se.xlsx', Workbooks::apiFlat())->assertOk();
     }
 
     public function test_import_rejects_bad_requests(): void
@@ -110,7 +125,7 @@ class TimetableImportTest extends TestCase
 
     public function test_rooms_created_by_import_have_unknown_capacity_until_fixed(): void
     {
-        $this->asRole('hod');
+        $this->asRole('hod', ['department_id' => $this->dept->id]);
         $this->upload(['department_code' => 'SE', 'dry_run' => 'false'], 'se.xlsx', Workbooks::apiFlat())->assertOk();
 
         $rooms = collect($this->getJson('/api/rooms')->json())->keyBy('name');
