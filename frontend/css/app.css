@@ -709,6 +709,7 @@ body.gpa-page {
 /* JavaScript adds/removes this class to show or hide things.
    !important makes sure it always wins over display:flex etc. */
 .gpa-page .hidden { display: none !important; }
+.gpa-page [hidden] { display: none !important; }   /* the attribute wins over .button and friends */
 
 
 /* ----- Headings ----- */
@@ -2035,3 +2036,22 @@ body.tt-page {
 .res-page .res-card-admin { display: flex; gap: 8px; margin-top: 4px; }
 .res-page .res-card-admin .button { padding: 6px 12px; font-size: 13px; }
 @media (max-width: 700px) { .res-page .res-form { grid-template-columns: 1fr; } }
+
+/* ===== GPA page: save a semester, and the saved record (gpacal.html) ===== */
+.gpa-page .save-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.gpa-page .save-row label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; color: var(--navy); }
+.gpa-page .save-row input {
+  min-width: 220px;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 15px;
+  border: 1px solid #d6e0f3;
+  border-radius: 10px;
+  background: #f5f8fe;
+}
+.gpa-page .save-row input:focus { outline: none; border-color: var(--blue); background: white; }
+.gpa-page .saved-note { margin: 10px 0 0; color: #16a34a; font-weight: 600; }
+.gpa-page .saved-note:empty { display: none; }
+.gpa-page .record-term { margin-top: 18px; }
+.gpa-page .record-term h3 { margin: 0 0 8px; font-size: 16px; color: var(--navy); }
+.gpa-page .course-table .course-code { width: 110px; }

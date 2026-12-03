@@ -15,6 +15,7 @@ from #86.)
 | `admin-students.mjs` | The admins' Students page: every student listed, the department filter, a password set for a no-email roster account (and the student logs in with it), a roll number corrected, found by search, refused for a second account, then freed; linked from the admin dashboard; students kept off. Needs #143 |
 | `empty-rooms.mjs` | Empty Rooms: opens on today's next hour; a room busy in the timetable (and free just before, which needs 24-hour times); no room big enough; end before start; a room taken by a booked makeup class; the department's rooms vs all rooms. Needs #137 and #146 |
 | `software.mjs` | Software and Tools from the API: the 60 starting tools, pages, search, a card's courses / systems / steps, the course filter; an admin adds a tool (a non-web link refused, the input tidied), edits and deletes it; students get no form; mock mode reads `mock/software-resources.json`. Needs #144 |
+| `gpa.mjs` | GPA: a semester saved to the record (missing code and badly written semester refused), its GPA on NUML's scale (A + B+ = 3.75), saving it again, a second semester and the CGPA (3.17), the CGPA tab filled from the record, a course deleted; mock mode keeps the calculator only. Needs #145 |
 
 ## Run them
 
