@@ -34,8 +34,9 @@ use Illuminate\Support\Facades\Log;
  * (config/timetable.php "signup", decided 28 Nov). A student email
  * (numl-f24-26789@numls.edu.pk, numl-isb-f25-23367@numlit.edu.pk) makes a
  * student; a student domain address that fits no student pattern is refused.
- * Teacher self-signup (name@numl.edu.pk, no approval step) is off since 30 Nov:
- * signup.staff_domains is empty, so only students sign up. Only an admin makes
+ * name@numl.edu.pk (signup.staff_domains) makes a teacher with no approval
+ * step (decided 3 Dec; the Timetable's signup page, the Archive's is for
+ * students). Signup never makes anyone more than a teacher: only an admin makes
  * anyone HOD or admin, and links a teacher account to its teacher record.
  */
 class SignupController extends Controller

@@ -64,19 +64,36 @@ class SignupApiTest extends TestCase
         $this->sec = Section::factory()->create(['name' => 'BSSE-5A', 'department_id' => $this->se->id]);
         $this->other = Section::factory()->create(['name' => 'BSCS-3B', 'department_id' => $this->cs->id]);
 
-        // Teacher self-signup is off in config/timetable.php (students only, 30 Nov),
-        // but the staff path stays tested, since one config line turns it back on.
-        // The shipped setting is checked in test_signup_is_for_students_only.
+        // What config/timetable.php ships (test_teachers_sign_up_with_a_numl_email),
+        // set here so a developer's SIGNUP_STAFF_DOMAINS can't change the tests.
         config(['timetable.signup.staff_domains' => ['numl.edu.pk']]);
     }
 
-    // ------------------------------------------------------------ students only (the shipped config)
+    // ------------------------------------------------------------ who may sign up
 
-    public function test_signup_is_for_students_only(): void
+    public function test_teachers_sign_up_with_a_numl_email(): void
     {
-        $shipped = (require config_path('timetable.php'))['signup']['staff_domains'];
-        $this->assertSame([], $shipped);
-        config(['timetable.signup.staff_domains' => $shipped]);
+        // the shipped default, when Render sets nothing (decided 3 Dec)
+        $env = getenv('SIGNUP_STAFF_DOMAINS');
+        putenv('SIGNUP_STAFF_DOMAINS');
+        unset($_ENV['SIGNUP_STAFF_DOMAINS'], $_SERVER['SIGNUP_STAFF_DOMAINS']);
+        try {
+            $shipped = (require config_path('timetable.php'))['signup']['staff_domains'];
+        } finally {
+            if ($env !== false) {
+                putenv("SIGNUP_STAFF_DOMAINS=$env");
+            }
+        }
+        $this->assertSame(['numl.edu.pk'], $shipped);
+
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202)->assertJsonPath('kind', 'staff');
+        $this->verify(self::STAFF)->assertOk()->assertJsonPath('user.role', 'teacher')
+            ->assertJsonPath('user.department_id', $this->se->id)->assertJsonPath('user.identifier', self::STAFF);
+    }
+
+    public function test_an_empty_staff_list_makes_signup_students_only(): void
+    {
+        config(['timetable.signup.staff_domains' => []]);   // SIGNUP_STAFF_DOMAINS= on Render
 
         $res = $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(400);
         $this->assertSame('Signup is for students. Use your NUML student email (ending in @numls.edu.pk or @numlit.edu.pk).',
