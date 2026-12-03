@@ -15,10 +15,13 @@ use App\Models\User;
  *                given or taken through the API.
  *   coordinator  one per department: runs that department's Timetable (users,
  *                HOD, rooms, timetable, swaps, makeups, events). A teacher who was
- *                promoted; may or may not teach. Nothing in the Archive.
+ *                promoted; may or may not teach.
  *   hod          one per department: that department's swaps, makeups, events,
  *                rooms and timetable, as before.
  *   teacher      anyone who signed up with name@numl.edu.pk.
+ *   student      the Archive (with admins: Roles::ARCHIVE) and their own
+ *                section's timetable. Teachers, HODs and coordinators have no
+ *                Archive access at all.
  */
 final class Roles
 {
@@ -44,6 +47,12 @@ final class Roles
      * department (managesDepartment()).
      */
     public const ADMINS = [self::HOD, self::COORDINATOR, self::ADMIN];
+
+    /**
+     * The Archive (past papers, lecture materials, GPA, software): students use it,
+     * admins run it (decided 3 Dec). Staff accounts are Timetable accounts.
+     */
+    public const ARCHIVE = [self::STUDENT, self::ADMIN];
 
     /** One of each per department (a unique index on users), and never both. */
     public const DEPARTMENT_LEADS = [self::HOD, self::COORDINATOR];

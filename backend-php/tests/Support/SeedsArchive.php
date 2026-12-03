@@ -10,7 +10,9 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * conftest.py's seed for the archive tests: two courses and one account per role
- * (two teachers, so "someone else's file" can be tested), uploads on a fake disk.
+ * (two students, so "someone else's file" can be tested), uploads on a fake disk.
+ * Since 3 Dec the Archive is for students and admins only: the staff accounts
+ * are here to be refused.
  */
 trait SeedsArchive
 {
@@ -31,20 +33,20 @@ trait SeedsArchive
 
         $accounts = [
             'student' => ['Student', 'student'],
+            'student2' => ['Other Student', 'student'],
             'teacher' => ['Dr. Teacher', 'teacher'],
-            'teacher2' => ['Dr. Other', 'teacher'],
             'hod' => ['HOD', 'hod'],
+            'coordinator' => ['Coordinator', 'coordinator'],
             'admin' => ['Admin', 'admin'],
         ];
         foreach ($accounts as $key => [$name, $role]) {
             $this->people[$key] = User::factory()->role($role)->create([
                 'name' => $name,
                 'identifier' => "archive-$key",
-                ...($role === 'hod' ? ['department_id' => $dept->id] : []),
+                ...(in_array($role, ['hod', 'coordinator'], true) ? ['department_id' => $dept->id] : []),
             ]);
             if ($role === 'teacher') {
-                // Linked to a teacher record, as real staff are: an unlinked teacher's
-                // upload waits for review like a student's (UploadReview, decision D2).
+                // Linked to a teacher record, as real staff are (and still refused).
                 Teacher::factory()->create(['name' => $name, 'department_id' => $dept->id, 'user_id' => $this->people[$key]->id]);
             }
         }

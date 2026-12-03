@@ -58,31 +58,37 @@ class SoftwareApiTest extends TestCase
 
     public function test_software_crud_and_permissions(): void
     {
+        // The Archive's (3 Dec): students read, admins keep the list; staff have no Archive access.
         $this->as('student')->postJson('/api/software-resources', self::SW)->assertStatus(403);
+        foreach (['teacher', 'hod'] as $staff) {
+            $this->as($staff)->postJson('/api/software-resources', self::SW)->assertStatus(403);
+            $this->as($staff)->getJson('/api/software-resources')->assertStatus(403);
+        }
 
-        $r = $this->as('teacher')->postJson('/api/software-resources', $this->sw(['course_id' => $this->course->id]))
+        $r = $this->as('admin')->postJson('/api/software-resources', $this->sw(['course_id' => $this->course->id]))
             ->assertStatus(201);
         $sid = $r->json('id');
 
         $this->assertSame('Visual Studio Code', $this->as('student')->getJson("/api/software-resources/$sid")->json('name'));
 
-        $upd = $this->as('teacher')->putJson("/api/software-resources/$sid", ['category' => 'Editor'])->assertOk();
+        $upd = $this->as('admin')->putJson("/api/software-resources/$sid", ['category' => 'Editor'])->assertOk();
         $this->assertSame('Editor', $upd->json('category'));
         $this->assertSame('Visual Studio Code', $upd->json('name'));
 
         $this->as('student')->deleteJson("/api/software-resources/$sid")->assertStatus(403);
-        $this->as('hod')->deleteJson("/api/software-resources/$sid")->assertStatus(204);
+        $this->as('hod')->deleteJson("/api/software-resources/$sid")->assertStatus(403);
+        $this->as('admin')->deleteJson("/api/software-resources/$sid")->assertStatus(204);
         $this->as('student')->getJson("/api/software-resources/$sid")->assertStatus(404);
     }
 
     public function test_software_validation_and_filters(): void
     {
-        $this->as('teacher')->postJson('/api/software-resources', $this->sw(['download_url' => 'javascript:alert(1)']))->assertStatus(422);
-        $this->as('teacher')->postJson('/api/software-resources', $this->sw(['download_url' => 'not a url']))->assertStatus(422);
-        $this->as('teacher')->postJson('/api/software-resources', $this->sw(['course_id' => 999]))->assertStatus(404);
+        $this->as('admin')->postJson('/api/software-resources', $this->sw(['download_url' => 'javascript:alert(1)']))->assertStatus(422);
+        $this->as('admin')->postJson('/api/software-resources', $this->sw(['download_url' => 'not a url']))->assertStatus(422);
+        $this->as('admin')->postJson('/api/software-resources', $this->sw(['course_id' => 999]))->assertStatus(404);
 
-        $this->as('teacher')->postJson('/api/software-resources', $this->sw(['course_id' => $this->course->id]))->assertStatus(201);
-        $this->as('teacher')->postJson('/api/software-resources', [
+        $this->as('admin')->postJson('/api/software-resources', $this->sw(['course_id' => $this->course->id]))->assertStatus(201);
+        $this->as('admin')->postJson('/api/software-resources', [
             'name' => 'MySQL Workbench', 'category' => 'Database',
             'download_url' => 'https://dev.mysql.com/downloads/workbench/',
         ])->assertStatus(201);
@@ -108,40 +114,40 @@ class SoftwareApiTest extends TestCase
     {
         $this->as('student')->getJson('/api/software-resources/9999')
             ->assertStatus(404)->assertExactJson(['detail' => 'Software resource not found']);
-        $this->as('teacher')->putJson('/api/software-resources/9999', ['name' => 'x'])->assertStatus(404);
-        $this->as('teacher')->deleteJson('/api/software-resources/9999')->assertStatus(404);
+        $this->as('admin')->putJson('/api/software-resources/9999', ['name' => 'x'])->assertStatus(404);
+        $this->as('admin')->deleteJson('/api/software-resources/9999')->assertStatus(404);
 
-        $this->as('teacher')->postJson('/api/software-resources', $this->sw(['course_id' => 999]))
+        $this->as('admin')->postJson('/api/software-resources', $this->sw(['course_id' => 999]))
             ->assertStatus(404)->assertExactJson(['detail' => 'Course not found']);
     }
 
     public function test_failed_update_changes_nothing(): void
     {
-        $sid = $this->as('teacher')->postJson('/api/software-resources', self::SW)->json('id');
+        $sid = $this->as('admin')->postJson('/api/software-resources', self::SW)->json('id');
 
-        $this->as('teacher')->putJson("/api/software-resources/$sid", ['name' => 'Renamed', 'course_id' => 999])->assertStatus(404);
-        $this->as('teacher')->putJson("/api/software-resources/$sid", ['name' => 'Renamed', 'download_url' => 'ftp://x.org'])->assertStatus(422);
+        $this->as('admin')->putJson("/api/software-resources/$sid", ['name' => 'Renamed', 'course_id' => 999])->assertStatus(404);
+        $this->as('admin')->putJson("/api/software-resources/$sid", ['name' => 'Renamed', 'download_url' => 'ftp://x.org'])->assertStatus(422);
 
         $this->assertSame('Visual Studio Code', $this->as('student')->getJson("/api/software-resources/$sid")->json('name'));
     }
 
     public function test_update_cannot_set_required_fields_to_null(): void
     {
-        $sid = $this->as('teacher')->postJson('/api/software-resources', self::SW)->json('id');
+        $sid = $this->as('admin')->postJson('/api/software-resources', self::SW)->json('id');
 
         foreach (['name', 'download_url'] as $field) {
-            $this->as('teacher')->putJson("/api/software-resources/$sid", [$field => null])->assertStatus(422);
+            $this->as('admin')->putJson("/api/software-resources/$sid", [$field => null])->assertStatus(422);
         }
-        $this->as('teacher')->putJson("/api/software-resources/$sid", ['instructions' => null])
+        $this->as('admin')->putJson("/api/software-resources/$sid", ['instructions' => null])
             ->assertOk()->assertJsonPath('instructions', null);
         // category is optional, as in Python's SoftwareUpdate: null clears it
-        $this->as('teacher')->putJson("/api/software-resources/$sid", ['category' => null])
+        $this->as('admin')->putJson("/api/software-resources/$sid", ['category' => null])
             ->assertOk()->assertJsonPath('category', null);
     }
 
     public function test_category_is_optional(): void
     {
-        $this->as('teacher')->postJson('/api/software-resources', ['name' => 'Git', 'download_url' => 'https://git-scm.com'])
+        $this->as('admin')->postJson('/api/software-resources', ['name' => 'Git', 'download_url' => 'https://git-scm.com'])
             ->assertStatus(201)->assertJsonPath('category', null);
     }
 
@@ -150,9 +156,9 @@ class SoftwareApiTest extends TestCase
         // MySQL would refuse these with a 500; the API must say 422 first.
         foreach ([['name' => str_repeat('n', 121)], ['category' => str_repeat('c', 51)],
             ['download_url' => 'https://x.org/'.str_repeat('p', 487)], ['download_url' => 'http://']] as $bad) {
-            $this->as('teacher')->postJson('/api/software-resources', $this->sw($bad))->assertStatus(422);
+            $this->as('admin')->postJson('/api/software-resources', $this->sw($bad))->assertStatus(422);
         }
-        $this->as('teacher')->postJson('/api/software-resources', $this->sw([
+        $this->as('admin')->postJson('/api/software-resources', $this->sw([
             'name' => str_repeat('n', 120), 'category' => str_repeat('c', 50), 'download_url' => 'https://x.org/'.str_repeat('p', 486),
         ]))->assertStatus(201);
     }

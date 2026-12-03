@@ -58,18 +58,23 @@ class ExamPapersApiTest extends TestCase
     {
         // Students may upload (new in PHP); theirs waits for review (UploadReviewTest has the rest).
         $this->upload('student')->assertCreated()->assertJsonPath('status', 'pending');
-        $this->upload('teacher', ['course_id' => 999])->assertNotFound()->assertExactJson(['detail' => 'Course not found']);
-        $this->upload('teacher', ['exam_type' => 'bogus'])->assertStatus(422);
+        // The Archive is for students and admins (decided 3 Dec): staff can't even read it.
+        foreach (['teacher', 'hod', 'coordinator'] as $staff) {
+            $this->upload($staff)->assertForbidden();
+            $this->getJson('/api/exam-papers')->assertForbidden();
+        }
+        $this->upload('admin', ['course_id' => 999])->assertNotFound()->assertExactJson(['detail' => 'Course not found']);
+        $this->upload('admin', ['exam_type' => 'bogus'])->assertStatus(422);
 
-        $this->bare('teacher', Files::upload('evil.exe', Files::pdf()))->assertStatus(400)
+        $this->bare('admin', Files::upload('evil.exe', Files::pdf()))->assertStatus(400)
             ->assertExactJson(['detail' => "File type .exe not allowed. Allowed: ['.doc', '.docx', '.jpeg', '.jpg', '.pdf', '.png']"]);
-        $this->bare('teacher', Files::upload('paper.pdf', ''))->assertStatus(400)
+        $this->bare('admin', Files::upload('paper.pdf', ''))->assertStatus(400)
             ->assertExactJson(['detail' => 'Uploaded file is empty']);
     }
 
     public function test_exam_upload_download_roundtrip(): void
     {
-        $response = $this->upload('teacher')->assertCreated();
+        $response = $this->upload('admin')->assertCreated();
         $paper = $response->json();
 
         $this->assertSame('paper.pdf', $paper['original_filename']);
@@ -87,7 +92,7 @@ class ExamPapersApiTest extends TestCase
 
     public function test_hostile_filename_cannot_escape_upload_folder(): void
     {
-        $response = $this->bare('teacher', Files::upload('../../etc/passwd.pdf', Files::pdf()))->assertCreated();
+        $response = $this->bare('admin', Files::upload('../../etc/passwd.pdf', Files::pdf()))->assertCreated();
 
         $this->assertSame('passwd.pdf', $response->json('original_filename'));
         foreach (Storage::disk('local')->allFiles() as $path) {
@@ -97,10 +102,9 @@ class ExamPapersApiTest extends TestCase
 
     public function test_exam_search_and_filters(): void
     {
-        $this->upload('teacher');
-        $this->upload('teacher', ['title' => 'CS101 Final', 'exam_type' => 'final', 'term' => 'Spring 2025', 'year' => 2025]);
-        // A teacher's upload is always filed under their own name; only HOD/admin may name another instructor.
-        $this->upload('hod', ['course_id' => $this->c2->id, 'title' => 'Design Quiz 1', 'exam_type' => 'quiz', 'year' => 2024, 'instructor_name' => 'Ms. Sara']);
+        $this->upload('admin');
+        $this->upload('admin', ['title' => 'CS101 Final', 'exam_type' => 'final', 'term' => 'Spring 2025', 'year' => 2025]);
+        $this->upload('admin', ['course_id' => $this->c2->id, 'title' => 'Design Quiz 1', 'exam_type' => 'quiz', 'year' => 2024, 'instructor_name' => 'Ms. Sara']);
 
         $titles = fn (array $rows) => array_column($rows, 'title');
 
@@ -123,8 +127,8 @@ class ExamPapersApiTest extends TestCase
 
     public function test_search_treats_percent_and_underscore_as_plain_characters(): void
     {
-        $this->upload('teacher', ['title' => '100% sure']);
-        $this->upload('teacher', ['title' => 'Other']);
+        $this->upload('admin', ['title' => '100% sure']);
+        $this->upload('admin', ['title' => 'Other']);
 
         $this->assertCount(1, $this->search(['q' => '%']));
         $this->assertCount(0, $this->search(['q' => '_']));
@@ -132,16 +136,16 @@ class ExamPapersApiTest extends TestCase
 
     public function test_exam_delete_rules_and_file_cleanup(): void
     {
-        $paperId = $this->upload('teacher')->json('id');
+        $paperId = $this->upload('admin')->json('id');
 
-        $this->actAs('student');
-        $this->deleteJson("/api/exam-papers/$paperId")->assertForbidden()
-            ->assertExactJson(['detail' => 'Only the uploader or an admin can delete this paper']);
-        $this->actAs('teacher2');
-        $this->deleteJson("/api/exam-papers/$paperId")->assertForbidden();
+        foreach (['student', 'student2'] as $who) {
+            $this->actAs($who);
+            $this->deleteJson("/api/exam-papers/$paperId")->assertForbidden()
+                ->assertExactJson(['detail' => 'Only the uploader or an admin can delete this paper']);
+        }
         $this->assertNotEmpty(Storage::disk('local')->allFiles('exam_papers'));
 
-        $this->actAs('hod');   // the Archive is admin-run since 1 Dec
+        $this->actAs('hod');   // the Archive is students' and admins' (3 Dec)
         $this->deleteJson("/api/exam-papers/$paperId")->assertForbidden();
         $this->actAs('admin');
         $this->deleteJson("/api/exam-papers/$paperId")->assertNoContent();
@@ -153,9 +157,9 @@ class ExamPapersApiTest extends TestCase
 
     public function test_uploader_can_delete_own_paper(): void
     {
-        $paperId = $this->upload('teacher')->json('id');
+        $paperId = $this->upload('student')->json('id');   // pending: still theirs to delete
 
-        $this->actAs('teacher');
+        $this->actAs('student');
         $this->deleteJson("/api/exam-papers/$paperId")->assertNoContent();
     }
 
@@ -165,7 +169,7 @@ class ExamPapersApiTest extends TestCase
         // a real PDF start, so only the size is wrong
         $big = Files::upload('paper.pdf', Files::pdf().str_repeat('x', 1024 * 1024 + 10));
 
-        $this->bare('teacher', $big)->assertStatus(413)->assertExactJson(['detail' => 'File too large (max 1 MB)']);
+        $this->bare('student', $big)->assertStatus(413)->assertExactJson(['detail' => 'File too large (max 1 MB)']);
         $this->assertSame([], Storage::disk('local')->allFiles('exam_papers'));
     }
 
@@ -179,7 +183,7 @@ class ExamPapersApiTest extends TestCase
 
         // Through the API Laravel's 'file' rule already answers 422; FileStorage's own guard
         // (413 / 400) protects any other caller, so check it directly too.
-        $this->bare('teacher', $tooBig)->assertStatus(422);
+        $this->bare('student', $tooBig)->assertStatus(422);
         foreach ([[$tooBig, 413], [$partial, 400]] as [$file, $status]) {
             try {
                 FileStorage::save($file, 'exam_papers', FileStorage::PAPER_EXTENSIONS);
@@ -194,20 +198,20 @@ class ExamPapersApiTest extends TestCase
 
     public function test_exam_instructor_name_rule(): void
     {
-        // A teacher's paper is filed under their own name; HOD/admin may name another instructor.
+        // A student names the instructor or leaves it empty (never themselves);
+        // an admin names one, or it is their own name.
         $nameOf = fn (TestResponse $r) => [$r->status(), $r->json('instructor_name')];
 
-        $this->assertSame([201, 'Dr. Teacher'], $nameOf($this->upload('teacher', ['instructor_name' => 'Ms. Sara'])));   // ignored
-        $this->assertSame([201, 'Dr. Teacher'], $nameOf($this->upload('teacher', ['instructor_name' => '   '])));         // blank
-        $this->assertSame([201, 'Dr. Teacher'], $nameOf($this->upload('teacher', ['instructor_name' => null])));          // omitted
-        $this->assertSame([201, 'Dr. Ali'], $nameOf($this->upload('hod', ['instructor_name' => 'Dr. Ali'])));
-        $this->assertSame([201, 'Ms. Sara'], $nameOf($this->upload('hod', ['instructor_name' => '  Ms. Sara  '])));       // trimmed
-        $this->assertSame([201, 'HOD'], $nameOf($this->upload('hod', ['instructor_name' => ''])));
+        $this->assertSame([201, 'Ms. Sara'], $nameOf($this->upload('student', ['instructor_name' => '  Ms. Sara  '])));   // trimmed
+        $this->assertSame([201, null], $nameOf($this->upload('student', ['instructor_name' => '   '])));                 // blank
+        $this->assertSame([201, null], $nameOf($this->upload('student', ['instructor_name' => null])));                  // omitted
+        $this->assertSame([201, 'Dr. Ali'], $nameOf($this->upload('admin', ['instructor_name' => 'Dr. Ali'])));
+        $this->assertSame([201, 'Admin'], $nameOf($this->upload('admin', ['instructor_name' => ''])));
     }
 
     public function test_exam_search_finds_paper_by_given_instructor(): void
     {
-        $this->upload('hod', ['instructor_name' => 'Ms. Sara']);
+        $this->upload('admin', ['instructor_name' => 'Ms. Sara']);
 
         $this->assertSame(['Ms. Sara'], array_column($this->search(['q' => 'sara']), 'instructor_name'));
     }
