@@ -75,6 +75,7 @@
       .numl-bell-panel button.numl-link,.numl-bell-panel a.numl-link{padding:2px 0;border:0;background:none;
         color:#2563eb;font:600 13px system-ui,sans-serif;text-decoration:none;cursor:pointer}
       .numl-bell-panel button.numl-link:disabled{color:#94a3b8;cursor:default}
+      .numl-note .numl-link + .numl-link{margin-left:14px}
       .numl-note{padding:10px 8px;border-bottom:1px solid #eee}
       .numl-note:last-child{border-bottom:0}
       .numl-note.unread{background:#f5f8fe;border-radius:8px}

@@ -121,7 +121,7 @@
     roll.type = "text";
     roll.maxLength = 20;
     roll.value = u.roll_number || "";
-    roll.placeholder = "se-9244330";
+    roll.placeholder = "Not set";
     roll.setAttribute("aria-label", "Roll number of " + u.name);
     const rollCell = el("td", "st-roll");
     rollCell.append(roll, button("Save", () => saveRoll(u, roll.value.trim().toLowerCase() || null), true));

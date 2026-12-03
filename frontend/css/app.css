@@ -1974,6 +1974,7 @@ body.tt-page {
 
 /* ===== Students (html/admin-students.html, admins) ===== */
 .students-page .st-search .upload-grid { grid-template-columns: 2fr 1fr; }
+.students-page .st-hint { margin: 0 0 14px; font-size: 14px; color: var(--muted); }
 .students-page .st-table-wrap { overflow-x: auto; margin: 0 0 32px; border: 1px solid #e2e8f0; border-radius: 12px; background: white; }
 .students-page .st-table { width: 100%; min-width: 820px; border-collapse: collapse; font-size: 14px; }
 .students-page .st-table th,
@@ -2012,6 +2013,9 @@ body.tt-page {
 
 /* ===== Software page: the admins' add / edit form (tools-resources.html) ===== */
 .res-page .res-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.res-page .res-admin + .filter-box { margin-top: 0; }   /* both boxes float over the header otherwise */
+.res-page .res-admin summary { font-size: 20px; font-weight: 700; color: var(--navy); cursor: pointer; }
+.res-page .res-admin details[open] summary { margin-bottom: 14px; }
 .res-page .res-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--navy); }
 .res-page .res-form input,
 .res-page .res-form textarea {
