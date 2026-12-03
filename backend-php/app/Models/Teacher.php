@@ -13,7 +13,7 @@ class Teacher extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = ['name', 'normalized_name', 'department_id', 'user_id'];
+    protected $fillable = ['name', 'normalized_name', 'department_id', 'user_id', 'email'];
 
     protected function casts(): array
     {

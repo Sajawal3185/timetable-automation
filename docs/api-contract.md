@@ -79,7 +79,7 @@ Swap object: `{id, requester_teacher_id, entry_id, target_entry_id, status (pend
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
 | POST | `/api/makeup/find-slots` | teacher, hod, coordinator, admin | body `{section_id, teacher_id, course_id, duration_minutes? (30-240, default 60), preferred_room_id?, days?, term?}`. Returns `[{day_of_week, start_time, end_time, recommended_room, fallback_rooms, soft_warnings}]`; room object `{room_id, room_name, capacity, room_type, building, is_preferred}`. `403` not allowed to act for this teacher (see below), `422` bad day or unknown section/teacher/course |
-| POST | `/api/makeup` | teacher, hod, coordinator, admin | body `{course_id, section_id, teacher_id, room_id, day_of_week, start_time, end_time, class_date?, reason?, term?}`. `201` returns the makeup. `403` not allowed to book for this teacher, `404` something not found, `409` room too small or capacity unknown, wrong room type (a lab course needs a lab room, a lecture course cannot use a lab), a clash, or the room was booked by someone else a moment ago, `422` end before start or bad day |
+| POST | `/api/makeup` | teacher, hod, coordinator, admin | body `{course_id, section_id, teacher_id, room_id, day_of_week, start_time, end_time, class_date?, reason?, term?}`. `201` returns the makeup. `403` not allowed to book for this teacher, `404` something not found, `409` room too small or capacity unknown, wrong room type (a lab course needs a lab room, a lecture course cannot use a lab), a room of another department (a section uses its own department's rooms and the shared ones), a clash, or the room was booked by someone else a moment ago, `422` end before start or bad day |
 | GET | `/api/makeup` | any user | query: `section_id`, `teacher_id`. Only `scheduled` ones |
 
 Who may act for which teacher: a teacher only for their own `Teacher` record, a HOD or coordinator for any teacher in their own department, an admin for anyone.
@@ -103,17 +103,29 @@ Notification object: `{id, type (schedule_changed/swap_requested/swap_approved/s
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/rooms` | any user | query: `min_capacity`, `building`, `search`, `skip`, `limit` |
-| GET | `/api/rooms/empty` | any user | query: `day`, `start`, `end` (all required), `min_capacity`. Rooms with no class overlapping `[start, end)`, smallest first, rooms with unknown capacity last |
+| GET | `/api/rooms` | any user | query: `min_capacity`, `building`, `search`, `department_id` (that department's rooms and the shared ones), `skip`, `limit` |
+| GET | `/api/rooms/empty` | any user | query: `day`, `start`, `end` (all required), `min_capacity`, `department_id` (as above). Rooms with no class overlapping `[start, end)` (no timetable entry and, *(PHP)* no scheduled makeup class that weekday), smallest first, rooms with unknown capacity last |
 | GET | `/api/rooms/{id}` | any user | 404 if missing |
-| POST | `/api/rooms` | hod, coordinator, admin | body `{name, capacity, building?}`; 409 if name exists |
-| PUT | `/api/rooms/{id}` | hod, coordinator, admin | any subset of the body above |
+| POST | `/api/rooms` | hod, coordinator, admin | body `{name, capacity, building?, room_type? (lecture/lab), department_id?}`. Left out, `department_id` is the HOD's or coordinator's own department, and shared (`null`) for an admin. `400` unknown department, `403` "You can only manage your own department's rooms" (another department, or shared), `409` if name exists |
+| PUT | `/api/rooms/{id}` | hod, coordinator, admin | any subset of the body above. A HOD or coordinator only for their own department's rooms (`403` otherwise, shared rooms included) |
+| POST | `/api/departments/{id}/import/{kind}` | hod, coordinator (of that department), admin | *(PHP backend only)* A department's list from a file; `kind` is `teachers`, `courses`, `sections` or `rooms`. Multipart form: `file` (.xlsx/.xls/.csv/.pdf, max 10 MB), `dry_run` (default `true`: only the report). See below. `403` another department, `404` unknown department or kind |
 | GET | `/api/departments` | any user | `[{id, name, code}]` |
 | GET | `/api/courses` | any user | query: `department_id`, `search`, `skip`, `limit` |
 | GET | `/api/sections` | any user | query: `department_id`. Returns `[{id, name, department_id, student_count}]` by name. Lets the frontend offer "pick a section" and show section names *(PHP backend only)* |
 | GET | `/api/teachers` | any user | query: `department_id`; admins and coordinators also `unlinked=true` (no account linked yet). Returns `[{id, name, department_id}]` by name; admins and coordinators (who link accounts on the users screen) also get `user_id` (`null` until an account is linked) *(PHP backend only)* |
 
-Room object: `{id, name, capacity, building}`. `capacity` is `null` when unknown (rooms created by a timetable import); the makeup solver never uses such a room. Course object: `{id, code, title, credit_hours, department_id}`.
+Room object: `{id, name, capacity, building, room_type, department_id}`. `capacity` is `null` when unknown (rooms created by a timetable import); the makeup solver never uses such a room. Course object: `{id, code, title, credit_hours, department_id}`. A room's `department_id` is the department the room belongs to, or `null` for a **shared** room (only admins change shared rooms; every department may use them). A room created by a timetable import belongs to the importing department; an admin makes it shared if others use it too.
+
+**Department lists from a file.** The first row (near the top) with the needed column names is the header; columns may be in any order, others are ignored, and a later sheet or PDF page without a header uses the previous one. Recognised headers (any case):
+
+| `kind` | Columns (needed in **bold**) | Matched by |
+| --- | --- | --- |
+| `teachers` | **name** (teacher, instructor, faculty), email | name, in any department (a teacher on another department's list is refused). `email` must be `name@numl.edu.pk`; it links the record to that teacher's account now if they have signed up, or when they do |
+| `courses` | **code** (course code), **title** (course title, course name), credit hours (credits, cr), lab (yes/no) | code, in this department |
+| `sections` | **section** (name, class), semester, students (student count, strength) | name, in this department |
+| `rooms` | **room** (name, room no), capacity (seats), type (lecture/lab), building | name. Another department's room is refused; a shared room only an admin's upload gives to the department |
+
+A row adds what is missing and updates what is there; an **empty cell never clears** a value. Rows with a problem are skipped and listed; the rest are saved together. Answer: `{kind, department_id, department_code, dry_run, sheets_read, sheets_skipped, rows_read, created, updated, unchanged, linked, issues: [{sheet, row, message, level}], preview: [first 25 rows as read]}`. A dry run gives exactly the counts saving would.
 
 ### Admin: the users screen *(PHP backend only)*
 

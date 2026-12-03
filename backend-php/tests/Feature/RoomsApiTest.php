@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Course;
 use App\Models\Department;
+use App\Models\MakeupClass;
 use App\Models\Room;
 use App\Models\Section;
+use App\Models\Teacher;
 use App\Models\TimetableEntry;
 use Tests\TestCase;
 
@@ -47,7 +49,8 @@ class RoomsApiTest extends TestCase
         $this->asRole('student');
 
         $this->getJson("/api/rooms/{$this->small->id}")->assertOk()
-            ->assertExactJson(['id' => $this->small->id, 'name' => 'R-1', 'capacity' => 30, 'building' => null]);
+            ->assertExactJson(['id' => $this->small->id, 'name' => 'R-1', 'capacity' => 30, 'building' => null,
+                'room_type' => 'lecture', 'department_id' => null]);
     }
 
     public function test_get_room_404(): void
@@ -72,16 +75,21 @@ class RoomsApiTest extends TestCase
         $this->asRole('teacher');
         $this->postJson('/api/rooms', $body)->assertForbidden();
         $this->asRole('admin');
-        $created = $this->postJson('/api/rooms', $body)->assertCreated();
-        $this->assertSame(['id' => $created->json('id'), ...$body], $created->json());
-        $rid = $created->json('id');
+        $created = $this->postJson('/api/rooms', $body)->assertCreated();   // an admin's room is shared unless said
+        $this->assertSame(['id' => $created->json('id'), ...$body, 'room_type' => 'lecture', 'department_id' => null], $created->json());
+        $shared = $created->json('id');
 
-        $this->asRole('hod');
+        $dept = Department::factory()->create();
+        $this->asRole('hod', ['department_id' => $dept->id]);
         $this->postJson('/api/rooms', $body)->assertStatus(409)
             ->assertExactJson(['detail' => 'A room with this name already exists']);
+        $this->putJson("/api/rooms/$shared", ['capacity' => 80])->assertForbidden()   // shared: admins only
+            ->assertExactJson(['detail' => "You can only manage your own department's rooms"]);
+        $rid = $this->postJson('/api/rooms', ['name' => 'R-10', 'capacity' => 45])->assertCreated()
+            ->assertJsonPath('department_id', $dept->id)->json('id');   // a HOD's room is their department's
         $this->putJson("/api/rooms/$rid", ['capacity' => 80])->assertOk()->assertJsonPath('capacity', 80);
         $this->putJson("/api/rooms/$rid", ['name' => 'R-1'])->assertStatus(409);
-        $this->putJson("/api/rooms/$rid", ['name' => 'R-9'])->assertOk();   // its own name is fine
+        $this->putJson("/api/rooms/$rid", ['name' => 'R-10'])->assertOk();   // its own name is fine
         $this->postJson('/api/rooms', ['name' => 'X', 'capacity' => 0])->assertStatus(422);
         $this->putJson('/api/rooms/999', ['capacity' => 10])->assertNotFound();
     }
@@ -121,6 +129,44 @@ class RoomsApiTest extends TestCase
         $this->assertSame(['LT-1', 'R-1', 'R-2'], $free('Monday', '09:00', '10:00'));   // ends exactly when it starts
         $this->assertSame(['LT-1', 'R-1', 'R-2'], $free('Tuesday', '10:00', '11:00'));  // other day
         $this->assertSame(['LT-1'], $free('mon', '10:00', '11:00', ['min_capacity' => 100]));
+    }
+
+    public function test_a_booked_makeup_class_takes_its_room_too(): void
+    {
+        $section = Section::factory()->create(['department_id' => $this->dept->id]);
+        $teacher = Teacher::factory()->create(['department_id' => $this->dept->id]);
+        $makeup = fn (Room $room, string $status) => MakeupClass::create([
+            'course_id' => $this->c1->id, 'section_id' => $section->id, 'teacher_id' => $teacher->id, 'room_id' => $room->id,
+            'day_of_week' => 'Wednesday', 'start_time' => '14:00:00', 'end_time' => '15:00:00', 'status' => $status,
+        ]);
+        $makeup(Room::where('name', 'R-2')->sole(), 'scheduled');   // R-2 booked Wednesday 14:00-15:00
+        $makeup(Room::where('name', 'LT-1')->sole(), 'cancelled');   // a cancelled one frees it again
+        $this->asRole('student');
+
+        $names = fn (string $q) => collect($this->getJson("/api/rooms/empty?$q")->assertOk()->json('*.name'))->sort()->values()->all();
+        $this->assertSame(['LT-1', 'R-1'], $names('day=Wednesday&start=14:30&end=15:30'));
+        $this->assertSame(['LT-1', 'R-1', 'R-2'], $names('day=Wednesday&start=15:00&end=16:00'));   // after it ends
+        $this->assertSame(['LT-1', 'R-1', 'R-2'], $names('day=Thursday&start=14:00&end=15:00'));    // another day
+    }
+
+    public function test_times_are_24_hour_clock_times(): void
+    {
+        // R-1 busy Monday 07:30-08:30 in the morning
+        TimetableEntry::factory()->create([
+            'section_id' => Section::factory()->create(['department_id' => $this->dept->id])->id,
+            'course_id' => $this->c1->id, 'room_id' => $this->small->id, 'teacher_id' => null,
+            'day_of_week' => 'Monday', 'start_time' => '07:30:00', 'end_time' => '08:30:00',
+        ]);
+        $this->asRole('student');
+        $free = fn (string $start, string $end) => in_array('R-1',
+            $this->getJson("/api/rooms/empty?day=Monday&start=$start&end=$end")->assertOk()->json('*.name'), true);
+
+        // "07:00" is 7 in the morning (a timetable sheet's "7:00" means 7 PM, the API's doesn't)
+        $this->assertFalse($free('07:00', '08:30'));
+        $this->assertFalse($free('7:00', '8:00'));
+        $this->assertTrue($free('19:00', '20:30'));
+        $this->getJson('/api/rooms/empty?day=Monday&start=25:00&end=26:00')->assertStatus(422)
+            ->assertExactJson(['detail' => 'start and end must look like HH:MM']);
     }
 
     public function test_empty_rooms_validation(): void

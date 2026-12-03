@@ -7,6 +7,7 @@ use App\Models\Department;
 use App\Models\EmailCode;
 use App\Models\PendingSignup;
 use App\Models\Section;
+use App\Models\Teacher;
 use App\Models\User;
 use App\Services\EmailCodes;
 use App\Services\EmailSender;
@@ -85,6 +86,16 @@ class SignupApiTest extends TestCase
         $this->assertSame([0, []], [PendingSignup::count(), $this->outbox]);
 
         $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(202);   // students still can
+    }
+
+    public function test_a_teacher_is_linked_to_the_record_with_their_email(): void
+    {
+        // a coordinator's teachers list gave the record this email (DepartmentImport)
+        $record = Teacher::factory()->create(['name' => 'Mr. Ali Khan', 'department_id' => $this->se->id, 'email' => self::STAFF]);
+        Teacher::factory()->create(['name' => 'Someone Else', 'department_id' => $this->se->id]);
+
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
+        $this->verify(self::STAFF)->assertOk()->assertJsonPath('user.teacher_id', $record->id);
     }
 
     /** Called by the fake sender. */
