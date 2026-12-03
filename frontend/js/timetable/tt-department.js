@@ -180,8 +180,9 @@
 
     const hod = users.find((u) => u.role === "hod") || null;
     const coordinator = users.find((u) => u.role === "coordinator") || null;
+    const unlinked = records.filter((r) => r.user_id == null).length;
     msg("dpStaffMsg", "HOD: " + (hod ? hod.name : "none yet") + " · Coordinator: " + (coordinator ? coordinator.name : "none yet") +
-      " · " + records.filter((r) => r.user_id == null).length + " teacher records not linked to an account.");
+      " · " + (unlinked === 1 ? "1 teacher record is" : unlinked + " teacher records are") + " not linked to an account.");
     $("dpStaffEmpty").hidden = users.length > 0;
     if (!users.length) return;
 
