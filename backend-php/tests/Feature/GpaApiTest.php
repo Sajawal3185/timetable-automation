@@ -99,6 +99,9 @@ class GpaApiTest extends TestCase
         $body = $this->as(self::A)->getJson('/api/gpa/grade-scale')->assertOk()->json();
 
         $this->assertEquals(4.0, $body['grade_points']['A']);
+        // NUML's scale, the same as the Archive's GPA page
+        $this->assertEquals(['A+' => 4.0, 'A' => 4.0, 'B+' => 3.5, 'B' => 3.0, 'C+' => 2.5, 'C' => 2.0, 'D+' => 1.5, 'D' => 1.0, 'F' => 0.0],
+            $body['grade_points']);
         $this->assertContains('W', $body['excluded_grades']);
         $this->assertSame(['AUD', 'I', 'NC', 'P', 'W'], $body['excluded_grades']);
     }

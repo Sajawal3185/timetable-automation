@@ -18,15 +18,30 @@ class GpaCalculatorTest extends TestCase
     // ---- grade lookup
     public function test_grade_points_basic(): void
     {
+        $this->assertSame(4.0, G::gradeToPoints('A+'));
         $this->assertSame(4.0, G::gradeToPoints('A'));
-        $this->assertSame(3.33, G::gradeToPoints('B+'));
+        $this->assertSame(3.5, G::gradeToPoints('B+'));
+        $this->assertSame(2.5, G::gradeToPoints('C+'));
+        $this->assertSame(1.5, G::gradeToPoints('D+'));
         $this->assertSame(0.0, G::gradeToPoints('F'));
+    }
+
+    public function test_grades_numl_does_not_use_are_refused(): void
+    {
+        foreach (['A-', 'B-', 'C-', 'E'] as $g) {
+            try {
+                G::gradeToPoints($g);
+                $this->fail("$g was accepted");
+            } catch (InvalidArgumentException $e) {
+                $this->assertStringContainsString("Allowed: ['A', 'A+', 'B', 'B+', 'C', 'C+', 'D', 'D+', 'F', 'AUD', 'I', 'NC', 'P', 'W']", $e->getMessage());
+            }
+        }
     }
 
     public function test_grade_is_case_and_space_insensitive(): void
     {
         $this->assertSame('B+', G::normalizeGrade(' b + '));
-        $this->assertSame('A-', G::normalizeGrade('a-'));
+        $this->assertSame('A+', G::normalizeGrade('a +'));
     }
 
     public function test_excluded_grades_have_no_points(): void
@@ -53,16 +68,16 @@ class GpaCalculatorTest extends TestCase
     // ---- term GPA
     public function test_term_gpa_weighted_by_credit_hours(): void
     {
-        // (3*4.0 + 3*3.0 + 4*2.33) / 10 = 3.032
+        // (3*4.0 + 3*3.0 + 4*2.5) / 10 = 3.1
         $r = G::calculateGpa([$this->cg(3, 'A'), $this->cg(3, 'B'), $this->cg(4, 'C+')], 'Fall 2025');
-        $this->assertSame(3.03, $r->gpa);
+        $this->assertSame(3.1, $r->gpa);
         $this->assertEquals(10, $r->creditHours);
         $this->assertSame('Fall 2025', $r->term);
     }
 
     public function test_single_course_gpa_equals_its_points(): void
     {
-        $this->assertSame(2.67, G::calculateGpa([$this->cg(3, 'B-')])->gpa);
+        $this->assertSame(3.5, G::calculateGpa([$this->cg(3, 'B+')])->gpa);
     }
 
     public function test_fail_counts_as_zero_points_but_counts_credits(): void
