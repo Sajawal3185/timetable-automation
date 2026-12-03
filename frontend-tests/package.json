@@ -7,12 +7,13 @@
   },
   "type": "module",
   "scripts": {
-    "test": "node archive-auth.mjs && node my-timetable.mjs && node timetable-auth.mjs && node department.mjs && node archive-alerts.mjs",
+    "test": "node archive-auth.mjs && node my-timetable.mjs && node timetable-auth.mjs && node department.mjs && node archive-alerts.mjs && node admin-students.mjs",
     "auth": "node archive-auth.mjs",
     "timetable": "node my-timetable.mjs",
     "tt-auth": "node timetable-auth.mjs",
     "department": "node department.mjs",
-    "alerts": "node archive-alerts.mjs"
+    "alerts": "node archive-alerts.mjs",
+    "students": "node admin-students.mjs"
   },
   "devDependencies": {
     "jsdom": "^24.1.3"
