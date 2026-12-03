@@ -136,7 +136,8 @@
 
   /* ---- The one function every page uses ---------------------------------
      options.query          object -> ?a=1&b=2 (empty values dropped)
-     options.body           sent as JSON
+     options.body           sent as JSON; a FormData (a file upload) is sent as
+                            it is, and the browser sets its multipart header
      options.redirectOn401  false only for the login call and the login
                             page's "already logged in?" check
      options.public         true for the signup and forgot-password calls: no
@@ -150,8 +151,9 @@
     let retryAfter = null;
 
     if (C.API_BASE) {
+      const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
       const headers = { Accept: "application/json" };
-      if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+      if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
       if (token) headers.Authorization = "Bearer " + token;
 
       const abort = new AbortController();
@@ -161,7 +163,7 @@
         const res = await fetch(C.API_BASE.replace(/\/+$/, "") + path + queryString(opts.query), {
           method,
           headers,
-          body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+          body: opts.body === undefined ? undefined : (isForm ? opts.body : JSON.stringify(opts.body)),
           signal: abort.signal
         });
         status = res.status;

@@ -28,6 +28,7 @@
     { href: P.swaps, label: "Swap Requests", roles: ["teacher"] },
     { href: P.approvals, label: "Swap Approvals", roles: ["hod", "coordinator", "admin"] },
     { href: P.makeup, label: "Makeup Classes", roles: ["teacher", "hod", "coordinator"] },
+    { href: P.department, label: "Department", roles: ["hod", "coordinator", "admin"] },
     { href: P.admin, label: "Admin", roles: ["admin"] }
   ];
 
