@@ -2059,3 +2059,6 @@ body.tt-page {
 .gpa-page .record-term { margin-top: 18px; }
 .gpa-page .record-term h3 { margin: 0 0 8px; font-size: 16px; color: var(--navy); }
 .gpa-page .course-table .course-code { width: 110px; }
+/* the course table's first column is the row number (42px); in the record it is the code */
+.gpa-page .record-table td:first-child,
+.gpa-page .record-table th:first-child { width: auto; white-space: nowrap; }
