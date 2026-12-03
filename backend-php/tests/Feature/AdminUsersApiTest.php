@@ -51,6 +51,29 @@ class AdminUsersApiTest extends TestCase
         $this->getJson('/api/admin/users?role=boss')->assertStatus(422);
     }
 
+    public function test_search_by_name_login_email_or_roll_number(): void
+    {
+        User::factory()->student()->create(['name' => 'Ali Hassan', 'identifier' => 'numl-f24-26789',
+            'email' => 'numl-f24-26789@numls.edu.pk', 'roll_number' => 'se-9244330', 'department_id' => $this->se->id]);
+        User::factory()->student()->create(['name' => 'Hina Malik', 'identifier' => 'cs-9255101', 'roll_number' => null]);
+        User::factory()->teacher()->create(['name' => 'Dr. 100% Sure', 'identifier' => 'tr-1', 'department_id' => $this->se->id]);
+        $this->asUser($this->admin);
+        $names = fn (string $q) => array_column($this->getJson('/api/admin/users?'.$q)->assertOk()->json(), 'name');
+
+        $this->assertSame(['Ali Hassan'], $names('search=SE-9244'));          // roll number, any case
+        $this->assertSame(['Ali Hassan'], $names('search=f24-26789'));        // login ID / email
+        $this->assertSame(['Hina Malik'], $names('search=%20%20hina%20'));          // name, trimmed
+        $this->assertSame(['Dr. 100% Sure'], $names('search=%25'));           // % is a plain character
+        $this->assertSame([], $names('search=_'));                            // and so is _
+        $this->assertSame(['Ali Hassan'], $names('search=hassan&role=student'));  // with the other filters
+        $this->getJson('/api/admin/users?search='.str_repeat('x', 101))->assertStatus(422);
+
+        // a coordinator searches their own department's staff only
+        $this->asRole('coordinator', ['department_id' => $this->se->id, 'name' => 'Coord']);
+        $this->assertSame(['Dr. 100% Sure'], $names('search=sure'));
+        $this->assertSame([], $names('search=hassan'));
+    }
+
     public function test_only_admins_use_the_users_screen(): void
     {
         $target = User::factory()->role('teacher')->create();
