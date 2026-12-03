@@ -2012,6 +2012,9 @@ body.tt-page {
 
 /* ===== Software page: the admins' add / edit form (tools-resources.html) ===== */
 .res-page .res-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.res-page .res-admin + .filter-box { margin-top: 0; }   /* both boxes float over the header otherwise */
+.res-page .res-admin summary { font-size: 20px; font-weight: 700; color: var(--navy); cursor: pointer; }
+.res-page .res-admin details[open] summary { margin-bottom: 14px; }
 .res-page .res-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--navy); }
 .res-page .res-form input,
 .res-page .res-form textarea {

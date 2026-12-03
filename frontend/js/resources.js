@@ -259,6 +259,7 @@
     $("rfDesc").value = resource.description || "";
     $("rfSteps").value = resource.steps.join("\n");
     platformBoxes().forEach((box) => { box.checked = resource.osList.includes(box.value); });
+    $("rfBox").open = true;
     $("rfTitle").textContent = "Edit: " + resource.name;
     $("rfSave").textContent = "Save changes";
     $("rfCancel").hidden = false;

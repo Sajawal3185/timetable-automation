@@ -19,9 +19,10 @@
   </header>
 
   <main>
-    <!-- Admins only (resources.js shows it): add a tool, or edit one -->
+    <!-- Admins only (resources.js shows it): add a tool, or edit one. Closed until opened, or until Edit. -->
     <section class="filter-box res-admin" id="resAdmin" hidden>
-      <h2 id="rfTitle">Add a tool</h2>
+      <details id="rfBox">
+      <summary id="rfTitle">Add a tool</summary>
       <form id="rfForm" class="res-form" novalidate>
         <label>Name *<input id="rfName" maxlength="120" placeholder="Visual Studio Code"></label>
         <label>Category<input id="rfCategory" maxlength="50" placeholder="Code Editor"></label>
@@ -41,6 +42,7 @@
         </div>
         <p class="form-msg res-wide" id="rfMsg" role="status"></p>
       </form>
+      </details>
     </section>
 
     <section class="filter-box">
