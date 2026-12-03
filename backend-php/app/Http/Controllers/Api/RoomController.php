@@ -76,8 +76,8 @@ class RoomController extends Controller
         ]);
 
         $day = DayTime::normalizeDay($q['day']);
-        $start = DayTime::parseTime($q['start']);
-        $end = DayTime::parseTime($q['end']);
+        $start = self::clockTime($q['start']);
+        $end = self::clockTime($q['end']);
         if ($day === null) {
             abort(422, 'Unrecognised day: '.DayTime::repr($q['day']));
         }
@@ -222,6 +222,20 @@ class RoomController extends Controller
             ->get($admin ? ['id', 'name', 'department_id', 'user_id'] : ['id', 'name', 'department_id']);
 
         return response()->json($rows);
+    }
+
+    /**
+     * "07:00" or "7:00" -> "07:00:00": a 24-hour time, as the page's time picker sends
+     * it (and as FastAPI read it); null if it isn't one. Not DayTime::parseTime(),
+     * which reads a timetable sheet's "7:00" as 7 PM.
+     */
+    private static function clockTime(string $text): ?string
+    {
+        if (! preg_match('/^\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*$/', $text, $m) || (int) $m[1] > 23 || (int) $m[2] > 59) {
+            return null;
+        }
+
+        return sprintf('%02d:%02d:00', (int) $m[1], (int) $m[2]);
     }
 
     private function find(int $roomId): Room

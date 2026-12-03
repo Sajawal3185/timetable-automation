@@ -149,6 +149,26 @@ class RoomsApiTest extends TestCase
         $this->assertSame(['LT-1', 'R-1', 'R-2'], $names('day=Thursday&start=14:00&end=15:00'));    // another day
     }
 
+    public function test_times_are_24_hour_clock_times(): void
+    {
+        // R-1 busy Monday 07:30-08:30 in the morning
+        TimetableEntry::factory()->create([
+            'section_id' => Section::factory()->create(['department_id' => $this->dept->id])->id,
+            'course_id' => $this->c1->id, 'room_id' => $this->small->id, 'teacher_id' => null,
+            'day_of_week' => 'Monday', 'start_time' => '07:30:00', 'end_time' => '08:30:00',
+        ]);
+        $this->asRole('student');
+        $free = fn (string $start, string $end) => in_array('R-1',
+            $this->getJson("/api/rooms/empty?day=Monday&start=$start&end=$end")->assertOk()->json('*.name'), true);
+
+        // "07:00" is 7 in the morning (a timetable sheet's "7:00" means 7 PM, the API's doesn't)
+        $this->assertFalse($free('07:00', '08:30'));
+        $this->assertFalse($free('7:00', '8:00'));
+        $this->assertTrue($free('19:00', '20:30'));
+        $this->getJson('/api/rooms/empty?day=Monday&start=25:00&end=26:00')->assertStatus(422)
+            ->assertExactJson(['detail' => 'start and end must look like HH:MM']);
+    }
+
     public function test_empty_rooms_validation(): void
     {
         $this->asRole('student');
