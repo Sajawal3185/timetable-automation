@@ -131,7 +131,7 @@ class MaterialsApiTest extends TestCase
 
         $this->actAs('teacher2');
         $this->deleteJson("/api/lecture-materials/$materialId")->assertForbidden()
-            ->assertExactJson(['detail' => 'Only the uploader or an admin/HOD can delete this material']);
+            ->assertExactJson(['detail' => 'Only the uploader or an admin can delete this material']);
         $this->actAs('admin');
         $this->deleteJson("/api/lecture-materials/$materialId")->assertNoContent();
         $this->actAs('student');
