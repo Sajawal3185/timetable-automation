@@ -23,7 +23,7 @@ class PlatformTest extends TestCase
     {
         $this->getJson('/api/health', ['Origin' => 'http://localhost:5500'])
             ->assertHeader('Access-Control-Allow-Origin', 'http://localhost:5500')
-            ->assertHeader('Access-Control-Expose-Headers', 'X-Total-Count');
+            ->assertHeader('Access-Control-Expose-Headers', 'X-Total-Count, Retry-After');   // Retry-After: the signup pages read it
 
         $preflight = $this->call('OPTIONS', '/api/health', server: [
             'HTTP_ORIGIN' => 'http://127.0.0.1:5500',

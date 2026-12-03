@@ -67,14 +67,17 @@ Route::prefix('events')->controller(EventController::class)->group(function () {
 });
 
 // --- signup and forgot password (#93's routers/signup.py), all public ------------
-// Per-email limits live in EmailCodes: one code a minute, 5 tries per code.
+// Per-email limits live in EmailCodes: one code a minute, 5 wrong tries an hour.
+// throttle:email-codes adds a per-address limit (AppServiceProvider).
 Route::prefix('auth')->controller(SignupController::class)->group(function () {
     Route::get('/signup-options', 'options');
-    Route::post('/signup', 'signup');
-    Route::post('/verify-email', 'verify');
-    Route::post('/resend-code', 'resend');
-    Route::post('/forgot-password', 'forgot');
-    Route::post('/reset-password', 'reset');
+    Route::middleware('throttle:email-codes')->group(function () {
+        Route::post('/signup', 'signup');
+        Route::post('/verify-email', 'verify');
+        Route::post('/resend-code', 'resend');
+        Route::post('/forgot-password', 'forgot');
+        Route::post('/reset-password', 'reset');
+    });
 });
 
 // --- exam papers (routers/exams.py) -------------------------------------------
