@@ -14,6 +14,7 @@ from #86.)
 | `archive-alerts.mjs` | The Archive's bell: an admin told an upload waits (on the admin dashboard, with a link to the review page), a student told it was approved and about a makeup class for their section (with a link to My Timetable), mark one read, mark all read, Escape and a click elsewhere close it, the bell in the nav bar of the other pages, none in mock mode |
 | `admin-students.mjs` | The admins' Students page: every student listed, the department filter, a password set for a no-email roster account (and the student logs in with it), a roll number corrected, found by search, refused for a second account, then freed; linked from the admin dashboard; students kept off. Needs #143 |
 | `empty-rooms.mjs` | Empty Rooms: opens on today's next hour; a room busy in the timetable (and free just before, which needs 24-hour times); no room big enough; end before start; a room taken by a booked makeup class; the department's rooms vs all rooms. Needs #137 and #146 |
+| `software.mjs` | Software and Tools from the API: the 60 starting tools, pages, search, a card's courses / systems / steps, the course filter; an admin adds a tool (a non-web link refused, the input tidied), edits and deletes it; students get no form; mock mode reads `mock/software-resources.json`. Needs #144 |
 
 ## Run them
 

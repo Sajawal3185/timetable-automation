@@ -41,6 +41,14 @@ server returns; a wrong-side login's token is thrown away. The role comes from
 the database, so the second page is for clarity, not security. Admin accounts
 are made with `php artisan admin:create` (backend-php/DEPLOY.md).
 
+### Software and Tools
+
+`tools-resources.html` reads the list from `GET /api/software-resources` (admins keep
+it since 3 Dec; the 60 tools that were written into `js/resources.js` are now the
+backend's starting list, `backend-php/database/data/software-defaults.json`).
+Admins see a form to add a tool and Edit / Delete on each card. Mock mode reads
+`mock/software-resources.json` (the same 60) and has no form.
+
 ### Notifications in the Archive
 
 Every page a student or admin logs in to has a bell (`js/bell.js`, after

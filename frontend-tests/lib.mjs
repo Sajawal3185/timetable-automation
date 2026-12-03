@@ -55,10 +55,20 @@ export async function open(page, who = null, { mock = false, wait = 1500, side =
         }
         w.localStorage.setItem("ttAuthToken", session.token);
       }
-      w.fetch = (u, o) => fetch(u, o);   // Node's fetch, FormData, File, Blob work together
+      // Node's fetch, FormData, File, Blob work together. The site's own files (mock
+      // mode's mock/*.json) are read from frontend/, like a browser would load them.
+      w.fetch = (u, o) => {
+        const url = new URL(String(u), w.location.href);
+        if (url.origin !== "http://localhost") return fetch(url, o);
+        const file = FE + decodeURIComponent(url.pathname);
+        return Promise.resolve(fs.existsSync(file)
+          ? new Response(fs.readFileSync(file), { status: 200, headers: { "Content-Type": "application/json" } })
+          : new Response("Not found", { status: 404 }));
+      };
       w.FormData = FormData; w.File = File; w.Blob = Blob; w.TextEncoder = TextEncoder;   // browsers have it, jsdom does not
       w.AbortController = AbortController; w.AbortSignal = AbortSignal;   // Node's fetch only takes Node's signals
       w.URL.createObjectURL = () => "blob:test"; w.URL.revokeObjectURL = () => {};
+      w.HTMLElement.prototype.scrollIntoView = function () {};   // browsers have it, jsdom does not
       w.alert = (m) => errors.push("alert: " + m);
       w.confirm = () => true;
       w.open = () => ({ location: {}, close() {} });
