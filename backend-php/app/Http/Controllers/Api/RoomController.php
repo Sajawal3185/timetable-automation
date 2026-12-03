@@ -61,8 +61,9 @@ class RoomController extends Controller
     }
 
     /**
-     * Rooms with no timetable entry overlapping [start, end) on that day; unknown
-     * capacity last. department_id: that department's rooms and the shared ones.
+     * Rooms with no class overlapping [start, end) on that day: no timetable entry and
+     * no scheduled makeup class. Unknown capacity last. department_id: that
+     * department's rooms and the shared ones.
      */
     public function empty(Request $request): AnonymousResourceCollection
     {
@@ -93,6 +94,13 @@ class RoomController extends Controller
                 ->where('timetable_entries.day_of_week', $day)
                 ->where('timetable_entries.start_time', '<', $end)    // it starts before we end
                 ->where('timetable_entries.end_time', '>', $start))   // and ends after we start
+            // a makeup class booked there then takes it too, as in the makeup slot finder
+            ->whereNotExists(fn ($busy) => $busy->from('makeup_classes')
+                ->whereColumn('makeup_classes.room_id', 'rooms.id')
+                ->where('makeup_classes.status', 'scheduled')
+                ->where('makeup_classes.day_of_week', $day)
+                ->where('makeup_classes.start_time', '<', $end)
+                ->where('makeup_classes.end_time', '>', $start))
             ->when($q['min_capacity'] ?? null, fn (Builder $b, $min) => $b->where('capacity', '>=', $min))
             ->when($q['department_id'] ?? null, fn (Builder $b, $id) => $b->usableBy((int) $id))
             // SQL sorts NULL first; a room of unknown size shouldn't top the list.

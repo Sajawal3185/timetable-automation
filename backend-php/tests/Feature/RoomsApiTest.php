@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Course;
 use App\Models\Department;
+use App\Models\MakeupClass;
 use App\Models\Room;
 use App\Models\Section;
+use App\Models\Teacher;
 use App\Models\TimetableEntry;
 use Tests\TestCase;
 
@@ -127,6 +129,24 @@ class RoomsApiTest extends TestCase
         $this->assertSame(['LT-1', 'R-1', 'R-2'], $free('Monday', '09:00', '10:00'));   // ends exactly when it starts
         $this->assertSame(['LT-1', 'R-1', 'R-2'], $free('Tuesday', '10:00', '11:00'));  // other day
         $this->assertSame(['LT-1'], $free('mon', '10:00', '11:00', ['min_capacity' => 100]));
+    }
+
+    public function test_a_booked_makeup_class_takes_its_room_too(): void
+    {
+        $section = Section::factory()->create(['department_id' => $this->dept->id]);
+        $teacher = Teacher::factory()->create(['department_id' => $this->dept->id]);
+        $makeup = fn (Room $room, string $status) => MakeupClass::create([
+            'course_id' => $this->c1->id, 'section_id' => $section->id, 'teacher_id' => $teacher->id, 'room_id' => $room->id,
+            'day_of_week' => 'Wednesday', 'start_time' => '14:00:00', 'end_time' => '15:00:00', 'status' => $status,
+        ]);
+        $makeup(Room::where('name', 'R-2')->sole(), 'scheduled');   // R-2 booked Wednesday 14:00-15:00
+        $makeup(Room::where('name', 'LT-1')->sole(), 'cancelled');   // a cancelled one frees it again
+        $this->asRole('student');
+
+        $names = fn (string $q) => collect($this->getJson("/api/rooms/empty?$q")->assertOk()->json('*.name'))->sort()->values()->all();
+        $this->assertSame(['LT-1', 'R-1'], $names('day=Wednesday&start=14:30&end=15:30'));
+        $this->assertSame(['LT-1', 'R-1', 'R-2'], $names('day=Wednesday&start=15:00&end=16:00'));   // after it ends
+        $this->assertSame(['LT-1', 'R-1', 'R-2'], $names('day=Thursday&start=14:00&end=15:00'));    // another day
     }
 
     public function test_empty_rooms_validation(): void

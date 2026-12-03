@@ -104,7 +104,7 @@ Notification object: `{id, type (schedule_changed/swap_requested/swap_approved/s
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/rooms` | any user | query: `min_capacity`, `building`, `search`, `department_id` (that department's rooms and the shared ones), `skip`, `limit` |
-| GET | `/api/rooms/empty` | any user | query: `day`, `start`, `end` (all required), `min_capacity`, `department_id` (as above). Rooms with no class overlapping `[start, end)`, smallest first, rooms with unknown capacity last |
+| GET | `/api/rooms/empty` | any user | query: `day`, `start`, `end` (all required), `min_capacity`, `department_id` (as above). Rooms with no class overlapping `[start, end)` (no timetable entry and, *(PHP)* no scheduled makeup class that weekday), smallest first, rooms with unknown capacity last |
 | GET | `/api/rooms/{id}` | any user | 404 if missing |
 | POST | `/api/rooms` | hod, coordinator, admin | body `{name, capacity, building?, room_type? (lecture/lab), department_id?}`. Left out, `department_id` is the HOD's or coordinator's own department, and shared (`null`) for an admin. `400` unknown department, `403` "You can only manage your own department's rooms" (another department, or shared), `409` if name exists |
 | PUT | `/api/rooms/{id}` | hod, coordinator, admin | any subset of the body above. A HOD or coordinator only for their own department's rooms (`403` otherwise, shared rooms included) |
