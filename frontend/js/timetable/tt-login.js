@@ -1,11 +1,11 @@
 /* ==========================================================================
    tt-login.js  -  timetable-login.html only.
 
-   The Timetable is for STAFF (teachers, HODs, admins). Login is by email or
-   staff ID (backend field `identifier`). A student who logs in here is handed
-   to the Archive's My Timetable with the same token, instead of being told to
-   log in again there (TTApi.studentToArchive). There is no signup: staff
-   accounts are made by an admin. The browser never decides whether a password
+   The Timetable is for STAFF (teachers, HODs, coordinators, admins). Login is
+   by email or staff ID (backend field `identifier`). A student who logs in here
+   is handed to the Archive's My Timetable with the same token, instead of being
+   told to log in again there (TTApi.studentToArchive). Teachers sign up on
+   signup.html with their NUML email; HOD and coordinator are given later. The browser never decides whether a password
    is right: it sends both to POST /api/auth/login and believes the answer.
    The 8-character check below is only a hint so nobody waits for a server
    round trip on an obviously short password.

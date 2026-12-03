@@ -1,10 +1,11 @@
 /* ==========================================================================
-   tt-auth.js  -  helpers for the Timetable's forgot-password.html (staff).
-   Load order: tt-config.js, tt-mock.js, tt-api.js, tt-auth.js, tt-forgot.js.
+   tt-auth.js  -  helpers for the Timetable's signup.html (teachers) and
+   forgot-password.html (staff).
+   Load order: tt-config.js, tt-mock.js, tt-api.js, tt-auth.js, then
+   tt-signup.js or tt-forgot.js.
 
-   From #86's tt-auth.js, without signup and without ?from=archive: the
-   Timetable has no signup (staff accounts are made by an admin), and students
-   reset their password on the Archive's own forgot page.
+   From #86's tt-auth.js, without ?from=archive: students sign up and reset
+   their password on the Archive's own pages.
    ========================================================================== */
 (function () {
   "use strict";

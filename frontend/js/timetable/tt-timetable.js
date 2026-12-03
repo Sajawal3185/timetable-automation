@@ -13,7 +13,7 @@
 (async function () {
   "use strict";
 
-  const me = await TT.init({ allowed: ["teacher", "hod"] });
+  const me = await TT.init({ allowed: ["teacher", "hod", "coordinator"] });
   if (!me) return;
 
   const summary = document.getElementById("ttSummary");
@@ -25,7 +25,7 @@
 
   if (filterValue == null) {
     summary.textContent = "No timetable to show.";
-    TT.showMsg(msg, "Your account is not linked to a teacher record yet. Ask an admin to link it.", "error");
+    TT.showMsg(msg, "Your account is not linked to a teacher record yet. Ask your department's coordinator (or an admin) to link it.", "error");
     return;
   }
 

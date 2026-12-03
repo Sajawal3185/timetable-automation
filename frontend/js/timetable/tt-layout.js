@@ -1,7 +1,7 @@
 /* ==========================================================================
    tt-layout.js  -  login guard, role guard and nav for every timetable page.
 
-   Every page calls:   const me = await TT.init({ allowed: ["teacher", "hod"] });
+   Every page calls:   const me = await TT.init({ allowed: ["teacher", "hod", "coordinator"] });
    and stops if `me` is null. init() does, in this order:
      1. No token          -> go to the timetable login (nothing else runs).
      2. GET /api/auth/me  -> the SERVER says who we are. A 401 makes tt-api.js
@@ -24,14 +24,14 @@
   /* Which pages each role may open. The nav, the guard and the README all
      follow this one list. */
   const NAV_ITEMS = [
-    { href: P.timetable, label: "My Timetable", roles: ["teacher", "hod"] },
+    { href: P.timetable, label: "My Timetable", roles: ["teacher", "hod", "coordinator"] },
     { href: P.swaps, label: "Swap Requests", roles: ["teacher"] },
-    { href: P.approvals, label: "Swap Approvals", roles: ["hod", "admin"] },
-    { href: P.makeup, label: "Makeup Classes", roles: ["teacher", "hod"] },
+    { href: P.approvals, label: "Swap Approvals", roles: ["hod", "coordinator", "admin"] },
+    { href: P.makeup, label: "Makeup Classes", roles: ["teacher", "hod", "coordinator"] },
     { href: P.admin, label: "Admin", roles: ["admin"] }
   ];
 
-  const ROLE_LABEL = { student: "Student", teacher: "Teacher", hod: "HOD", admin: "Admin" };
+  const ROLE_LABEL = { student: "Student", teacher: "Teacher", hod: "HOD", coordinator: "Coordinator", admin: "Admin" };
 
   /* ---- DOM helpers ------------------------------------------------------
      el() only ever sets textContent, never innerHTML, so a course title or a

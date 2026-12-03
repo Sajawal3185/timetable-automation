@@ -16,7 +16,7 @@
 (async function () {
   "use strict";
 
-  const me = await TT.init({ allowed: ["teacher", "hod"] });
+  const me = await TT.init({ allowed: ["teacher", "hod", "coordinator"] });
   if (!me) return;
 
   const C = window.TT_CONFIG;

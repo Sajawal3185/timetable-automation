@@ -99,20 +99,23 @@ console.log("3. Which login page a logged-out visitor is sent to");
   check(a.w.NUML.isAdmin({ role: "hod" }) === false, "HOD is not an Archive admin in the page either");
 }
 
-console.log("4. Signup: students only, in the page AND on the server");
+console.log("4. Signup: students only in this page (teachers use the Timetable's)");
 {
   const { w, d, errors } = await open("signup.html");
   const tryEmail = async (email) => { $(d, "suEmail").value = email; submit(w, $(d, "suEmailStep")); await sleep(800); return text(d, "suEmailMsg"); };
-  check(/Teachers and HODs get their Timetable account from an admin/.test(await tryEmail("ali.khan@numl.edu.pk")), "a staff email is refused in the page");
+  check(/Teachers sign up in the Timetable/.test(await tryEmail("ali.khan@numl.edu.pk")), "a staff email is refused in the page");
   check(/Signup is for students/.test(await tryEmail("someone@gmail.com")), "a gmail address is refused");
   check(/not in a format we know/.test(await tryEmail("ali@numlit.edu.pk")), "a non-student @numlit address is refused");
 
+  // The endpoints are shared: a staff email makes a teacher (decided 3 Dec; the
+  // Timetable's signup page), never more, and the Archive's student login turns
+  // teachers away (section 1). Another domain is refused by the server too.
   const direct = await fetch(API + "/api/auth/signup", {
     method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ email: "ali.khan@numl.edu.pk", name: "Ali", department_id: 1, password: PW })
+    body: JSON.stringify({ email: "ali.khan@gmail.com", name: "Ali", department_id: 1, password: PW })
   });
   const body = await direct.json();
-  check(direct.status === 400 && /Signup is for students/.test(body.detail), "the server refuses a staff email too: " + direct.status + " " + body.detail);
+  check(direct.status === 400 && /NUML email/.test(body.detail), "the server refuses a non-NUML email: " + direct.status + " " + body.detail);
 
   await tryEmail(STUDENT.toUpperCase());
   check(!$(d, "suDetailsStep").hidden, "student email -> details form (any case)");

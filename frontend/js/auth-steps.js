@@ -47,7 +47,7 @@
         "numl-f24-26789@numls.edu.pk or numl-isb-f25-23367@numlit.edu.pk.";
     }
     if (domain === "numl.edu.pk") {
-      return "Signup is for students. Teachers and HODs get their Timetable account from an admin.";
+      return "Signup here is for students. Teachers sign up in the Timetable (Log in, then \"New teacher? Create an account\").";
     }
     return "Signup is for students. Use your NUML student email (ending in @numls.edu.pk or @numlit.edu.pk).";
   }
