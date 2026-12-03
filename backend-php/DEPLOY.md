@@ -116,6 +116,11 @@ Then import the real timetable on the website (admin → import) or with
 `POST /api/timetable/import`, `dry_run=true` first. The rooms the import creates
 have no capacity yet; set it (`PUT /api/rooms/{id}`), or makeup won't offer them.
 
+The Archive's software page reads its list from the database: `demo:seed` adds the
+60 starting tools, and a database without demo data gets them with
+`php artisan software:defaults` (once; it only adds tools whose name is missing,
+so it never undoes an admin's edits). After that, admins keep the list.
+
 Close that terminal afterwards, so the next command doesn't hit staging by accident.
 
 ## Admin accounts (the 5 of us)

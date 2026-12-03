@@ -18,6 +18,8 @@ class SoftwareItemResource extends JsonResource
             'download_url' => $this->download_url,
             'instructions' => $this->instructions,
             'course_id' => $this->course_id,
+            'courses' => $this->courses,       // "Object Oriented Programming, Data Structures"
+            'platforms' => $this->platforms,   // "Windows, macOS, Linux"
             'created_at' => $this->created_at?->format('Y-m-d\TH:i:s'),
         ];
     }

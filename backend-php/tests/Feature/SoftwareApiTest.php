@@ -163,6 +163,25 @@ class SoftwareApiTest extends TestCase
         ]))->assertStatus(201);
     }
 
+    public function test_courses_and_platforms_for_the_archive_page(): void
+    {
+        $item = $this->as('admin')->postJson('/api/software-resources', $this->sw([
+            'courses' => 'Object Oriented Programming, Data Structures', 'platforms' => 'Windows, macOS, Linux',
+            'instructions' => "Download the installer.
+Run it.",
+        ]))->assertStatus(201)->json();
+        $this->assertSame(['Object Oriented Programming, Data Structures', 'Windows, macOS, Linux', "Download the installer.
+Run it."],
+            [$item['courses'], $item['platforms'], $item['instructions']]);
+
+        // the search box also finds a tool by its courses
+        $this->assertSame([$item['id']], array_column($this->as('student')->getJson('/api/software-resources?q=data%20struct')->json(), 'id'));
+
+        $this->as('admin')->putJson("/api/software-resources/{$item['id']}", ['platforms' => null])->assertOk()->assertJsonPath('platforms', null);
+        $this->as('admin')->postJson('/api/software-resources', $this->sw(['courses' => str_repeat('x', 501)]))->assertStatus(422);
+        $this->as('admin')->postJson('/api/software-resources', $this->sw(['platforms' => str_repeat('x', 101)]))->assertStatus(422);
+    }
+
     public function test_paging_limits(): void
     {
         $this->as('student')->getJson('/api/software-resources?limit=0')->assertStatus(422);

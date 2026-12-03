@@ -229,7 +229,7 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 | --- | --- | --- | --- |
 | GET | `/api/software-resources` | student, admin | query: `course_id`, `category`, `q`, `skip`, `limit` |
 | GET | `/api/software-resources/{id}` | student, admin | |
-| POST | `/api/software-resources` | admin | `{name, category?, description?, download_url (http/https), instructions?, course_id?}` |
+| POST | `/api/software-resources` | admin | `{name, category?, description?, download_url (http/https), instructions?, course_id?, courses?, platforms?}`. *(PHP)* `instructions`: one step per line. `courses`: the course names that use it, comma-separated (max 500). `platforms`: `"Windows, macOS, Linux"` (max 100). `q` in the list also searches `courses` |
 | PUT | `/api/software-resources/{id}` | admin | any subset |
 | DELETE | `/api/software-resources/{id}` | admin | 204 |
 

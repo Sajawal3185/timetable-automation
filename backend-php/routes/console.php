@@ -113,7 +113,8 @@ Artisan::command('demo:seed {--reset : delete ALL swaps, makeups and notificatio
 
     $done = DemoSeed::run($password, (bool) $this->option('reset'));
 
-    $this->info("Seed finished: {$done['added']} rows added, {$done['timetable_entries']} timetable entries loaded.");
+    $this->info("Seed finished: {$done['added']} rows added, {$done['timetable_entries']} timetable entries loaded, "
+        ."{$done['software_added']} software tools added.");
     if ($this->option('reset')) {
         $this->info("Reset removed {$done['swaps_deleted']} swap requests, {$done['makeups_deleted']} makeup classes "
             ."and {$done['notifications_deleted']} notifications.");

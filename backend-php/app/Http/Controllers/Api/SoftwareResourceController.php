@@ -34,7 +34,7 @@ class SoftwareResourceController extends Controller
         if (! empty($p['q'])) {
             $like = '%'.$p['q'].'%';
             $query->where(function ($w) use ($like) {
-                $w->where('name', 'like', $like)->orWhere('description', 'like', $like);
+                $w->where('name', 'like', $like)->orWhere('description', 'like', $like)->orWhere('courses', 'like', $like);
             });
         }
 
@@ -108,8 +108,10 @@ class SoftwareResourceController extends Controller
             'category' => ['nullable', 'string', 'max:50'],   // optional in Python, and can be cleared
             'download_url' => [...$req, 'string', 'min:8', 'max:500', $httpUrl],
             'description' => ['nullable', 'string'],
-            'instructions' => ['nullable', 'string'],
+            'instructions' => ['nullable', 'string'],   // one step per line on the Archive page
             'course_id' => ['nullable', 'integer'],
+            'courses' => ['nullable', 'string', 'max:500'],    // course names, comma-separated
+            'platforms' => ['nullable', 'string', 'max:100'],  // "Windows, macOS, Linux"
         ];
     }
 

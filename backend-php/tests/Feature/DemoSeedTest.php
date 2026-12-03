@@ -42,7 +42,7 @@ class DemoSeedTest extends TestCase
 
         $again = DemoSeed::run(self::PASSWORD);
 
-        $this->assertSame([0, 0], [$again['added'], $again['timetable_entries']]);
+        $this->assertSame([0, 0, 0], [$again['added'], $again['timetable_entries'], $again['software_added']]);
         $this->assertSame($before, [User::count(), Teacher::count(), TimetableEntry::count()]);
     }
 
