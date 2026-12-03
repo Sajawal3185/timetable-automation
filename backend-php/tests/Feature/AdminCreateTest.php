@@ -32,7 +32,7 @@ class AdminCreateTest extends TestCase
     public function test_creates_an_admin_who_can_log_in_with_the_email(): void
     {
         $this->create('  Sara.Admin@Gmail.com ', ' Sara ', 'sara.admin@gmail.com')
-            ->expectsOutputToContain('Database: sqlite')
+            ->expectsOutputToContain('Database: '.DB::connection()->getDriverName())   // sqlite here, mysql in CI's MySQL job
             ->expectsQuestion(self::ASK_PASSWORD, self::PASSWORD)
             ->expectsQuestion('Type it again', self::PASSWORD)
             ->expectsOutputToContain('created: sara.admin@gmail.com')
