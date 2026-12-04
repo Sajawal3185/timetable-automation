@@ -16,6 +16,7 @@ use App\Models\Teacher;
 use App\Models\User;
 use App\Support\DayTime;
 use App\Support\Roles;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -68,19 +69,26 @@ class RoomController extends Controller
     public function empty(Request $request): AnonymousResourceCollection
     {
         $q = $request->validate([
-            'day' => ['required', 'string'],
+            'day' => ['required_without:date', 'nullable', 'string'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
             'start' => ['required', 'string'],
             'end' => ['required', 'string'],
             'min_capacity' => ['nullable', 'integer', 'min:1'],
             'department_id' => ['nullable', 'integer'],
         ]);
 
-        $day = DayTime::normalizeDay($q['day']);
+        $day = isset($q['day']) ? DayTime::normalizeDay($q['day']) : null;
         $start = self::clockTime($q['start']);
         $end = self::clockTime($q['end']);
-        if ($day === null) {
+        if (isset($q['day']) && $day === null) {
             abort(422, 'Unrecognised day: '.DayTime::repr($q['day']));
         }
+        // The date asked about (review of #146): a dated makeup takes its room on
+        // that date only, an undated one every week. Without ?date=, the next such
+        // weekday from today in Pakistan (today counts), so a makeup booked for a
+        // later week doesn't hide a room that is free now.
+        $date = self::dateFor($q['date'] ?? null, $day);
+        $day = $date->format('l');
         if ($start === null || $end === null) {
             abort(422, 'start and end must look like HH:MM');
         }
@@ -99,6 +107,8 @@ class RoomController extends Controller
                 ->whereColumn('makeup_classes.room_id', 'rooms.id')
                 ->where('makeup_classes.status', 'scheduled')
                 ->where('makeup_classes.day_of_week', $day)
+                ->where(fn ($on) => $on->whereNull('makeup_classes.class_date')
+                    ->orWhereDate('makeup_classes.class_date', $date->toDateString()))
                 ->where('makeup_classes.start_time', '<', $end)
                 ->where('makeup_classes.end_time', '>', $start))
             ->when($q['min_capacity'] ?? null, fn (Builder $b, $min) => $b->where('capacity', '>=', $min))
@@ -228,6 +238,32 @@ class RoomController extends Controller
      * "07:00" or "7:00" -> "07:00:00": a 24-hour time, as the page's time picker sends
      * it (and as FastAPI read it); null if it isn't one. Not DayTime::parseTime(),
      * which reads a timetable sheet's "7:00" as 7 PM.
+     */
+    /**
+     * ?date= as given (its weekday must be ?day='s, if both are sent), or the next
+     * $day on or after today. 422 for a mismatch.
+     */
+    private static function dateFor(?string $given, ?string $day): CarbonImmutable
+    {
+        if ($given !== null) {
+            $date = CarbonImmutable::createFromFormat('!Y-m-d', $given, DayTime::LOCAL_TIMEZONE);
+            if ($day !== null && $date->format('l') !== $day) {
+                abort(422, "$given is a ".$date->format('l').", not a $day");
+            }
+
+            return $date;
+        }
+        $date = CarbonImmutable::now(DayTime::LOCAL_TIMEZONE)->startOfDay();
+        while ($date->format('l') !== $day) {
+            $date = $date->addDay();
+        }
+
+        return $date;
+    }
+
+    /**
+     * "07:00" or "7:00" (24-hour; seconds, if sent, are dropped: rooms are booked
+     * by the minute). 00:00 to 23:59, so the end of the day is "23:59", not "24:00".
      */
     private static function clockTime(string $text): ?string
     {
