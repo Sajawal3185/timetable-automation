@@ -12,8 +12,9 @@
      GET /api/courses, /api/rooms, /api/sections, /api/teachers -> names (the
          timetable answers with ids only, as tt-layout.js loadNames does)
 
-   Makeups dated in THIS week (Monday to Sunday) go into the week grid; later
-   ones are listed under "Upcoming makeups"; past ones are left out.
+   Makeups dated in THIS week (Monday to Sunday, including days already gone)
+   go into the week grid; later ones are listed under "Upcoming makeups";
+   earlier weeks' are left out.
 
    Names go in with textContent, never innerHTML.
    ========================================================================== */
@@ -57,6 +58,7 @@
   const todayDate = localDate(now);
   // This week: Monday to Sunday, the week today is in.
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const weekStart = localDate(monday);
   const weekEnd = localDate(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6));
   const dateOf = (m) => (m.class_date ? String(m.class_date).slice(0, 10) : "");   // a datetime would still compare
 
@@ -65,21 +67,30 @@
     return;
   }
 
-  const user = NUML.getUser();
-  if (user && user.role !== "student") {
+  function staffOnly() {
     const a = el("a", null, "Open the Timetable →");
     a.href = NUML.PAGES.timetableLogin;
     fail("This page shows a student's section timetable. Staff and admins use the Timetable app. ");
     summary.appendChild(a);
+  }
+
+  const user = NUML.getUser();
+  if (user && user.role !== "student") {
+    staffOnly();
     return;
   }
 
   let me;
   try {
     me = await NUML.api("/api/auth/me");
-    NUML.setUser(me);   // keeps the saved section up to date
+    NUML.setUser(me);   // keeps the saved role and section up to date
   } catch (err) {
     fail("Your timetable could not be loaded.", err.message);
+    return;
+  }
+  // The saved user can be out of date (an admin changed the role): the server's answer decides.
+  if (me.role !== "student") {
+    staffOnly();
     return;
   }
   if (me.section_id == null) {
@@ -113,12 +124,13 @@
   const teacher = (id) => (id == null ? "No teacher" : (teacherById.get(id) || {}).name || "Teacher #" + id);
   const sectionName = (sectionById.get(section) || {}).name || "Section #" + section;
 
-  // Past makeups are over. This week's go into the grid; later ones are listed
+  // This week's makeups go into the grid, from Monday on (one earlier this week
+  // stays in its day's column, like the weekly classes do); later ones are listed
   // below it, so a makeup three weeks away isn't shown as this Wednesday's class.
   // One with no date (class_date is optional) holds its room every week, as the
   // backend counts it (GET /api/rooms/empty), so it is in the grid every week and
   // its card says "every <day>, no date set".
-  const thisWeek = makeups.filter((m) => !dateOf(m) || (dateOf(m) >= todayDate && dateOf(m) <= weekEnd));
+  const thisWeek = makeups.filter((m) => !dateOf(m) || (dateOf(m) >= weekStart && dateOf(m) <= weekEnd));
   const later = makeups.filter((m) => dateOf(m) > weekEnd)
     .sort((a, b) => dateOf(a).localeCompare(dateOf(b)) || String(a.start_time).localeCompare(String(b.start_time)));
 
