@@ -81,6 +81,18 @@ final class DemoSeed
     ];
 
     /**
+     * The demo students' NUML emails. The Archive's student login takes a NUML
+     * email only (Amna's review of #133), so the demo students need one; their
+     * roll-number identifiers still work on the API for the older test scripts.
+     * Filled in only where the account has no email and nobody else has it.
+     */
+    public const STUDENT_EMAILS = [
+        'se-9244330' => 'numl-f23-44330@numls.edu.pk',
+        'cs-9255101' => 'numl-f24-55101@numls.edu.pk',
+        'se-9244331' => 'numl-f23-44331@numls.edu.pk',
+    ];
+
+    /**
      * [name, department code, identifier of the linked login or null]. Mr. Bilal Ahmed has
      * no login on purpose (imported teachers look like that); the SE HOD also teaches.
      */
@@ -187,7 +199,12 @@ final class DemoSeed
                 'role' => $role, 'is_active' => true,
                 'department_id' => $dept ? $depts[$dept]->id : null,
                 'section_id' => $section ? $sections[$section]->id : null,
-            ])->save();
+            ]);
+            $email = self::STUDENT_EMAILS[$identifier] ?? null;
+            if ($email !== null && $user->email === null && ! User::where('email', $email)->exists()) {
+                $user->email = $email;
+            }
+            $user->save();
             $users[$identifier] = $user;
         }
 

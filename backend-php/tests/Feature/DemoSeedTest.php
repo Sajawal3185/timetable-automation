@@ -35,6 +35,21 @@ class DemoSeedTest extends TestCase
         $this->assertSame(count(DemoSeed::TIMETABLE), TimetableEntry::count());
     }
 
+    public function test_demo_students_get_a_numl_email_they_can_log_in_with(): void
+    {
+        $taken = User::factory()->create(['email' => 'numl-f24-55101@numls.edu.pk']);   // someone already has Hina's
+        DemoSeed::run(self::PASSWORD);
+
+        $this->assertSame('numl-f23-44330@numls.edu.pk', $this->user('se-9244330')->email);
+        $this->assertNull($this->user('cs-9255101')->email);                // never taken from another account
+        $this->postJson('/api/auth/login', ['identifier' => 'numl-f23-44330@numls.edu.pk', 'password' => self::PASSWORD])
+            ->assertOk()->assertJsonPath('user.identifier', 'se-9244330');
+
+        $taken->delete();
+        DemoSeed::run(self::PASSWORD);                                       // filled in on a later run
+        $this->assertSame('numl-f24-55101@numls.edu.pk', $this->user('cs-9255101')->email);
+    }
+
     public function test_seed_twice_adds_nothing(): void
     {
         DemoSeed::run(self::PASSWORD);
