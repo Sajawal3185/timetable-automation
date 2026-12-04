@@ -51,11 +51,93 @@ console.log("2. A student is handed to the Archive, not asked to log in again");
     { headers: { Authorization: "Bearer " + r.w.localStorage.getItem("numlToken") } });
   check(me.status === 200, "that token works on the Archive's side");
 
-  // An old Timetable-only session opening a Timetable page: handed over the same way.
-  const old = await open("timetable/timetable.html", "se-9244330", { side: "timetable", wait: 2000 });
-  const u2 = JSON.parse(old.w.localStorage.getItem("numlUser") || "null");
-  check(u2 && u2.role === "student" && !old.w.localStorage.getItem("ttAuthToken"), "an old student session is handed over too");
-  check(!old.d.querySelector(".tt-class"), "no timetable rendered on the staff page");
+  // An old Timetable-only session opening any Timetable page: handed over the same
+  // way, with the very same token (Amna's review of #135).
+  const s = await login("se-9244330");
+  for (const page of ["timetable.html", "makeup.html", "swaps.html", "swap-approvals.html", "admin.html"]) {
+    const old = await open("timetable/" + page, s, { side: "timetable", wait: 2000 });
+    const u2 = JSON.parse(old.w.localStorage.getItem("numlUser") || "null");
+    check(u2 && u2.role === "student" && !old.w.localStorage.getItem("ttAuthToken") &&
+      old.w.localStorage.getItem("numlToken") === s.token, `${page}: an old student session is handed over, same token`);
+    check(!old.d.querySelector(".tt-class"), "  nothing of the staff page is rendered");
+  }
+}
+
+console.log("2b. The login hands over the exact token it was given (Amna's review of #135)");
+{
+  let issued = null;
+  const { w, d } = await open("timetable/timetable-login.html", null, { wait: 800, setup(w) {
+    const real = w.fetch;
+    w.fetch = async (u, o) => {
+      const res = await real(u, o);
+      if (/\/api\/auth\/login$/.test(String(u)) && res.ok) issued = (await res.clone().json()).token;
+      return res;
+    };
+  } });
+  $(d, "identifier").value = "se-9244330";
+  $(d, "password").value = "frontend-test-1";
+  submit(w, $(d, "ttLoginForm"));
+  for (let i = 0; i < 60 && !w.localStorage.getItem("numlToken"); i++) await sleep(100);
+  check(!!issued && w.localStorage.getItem("numlToken") === issued, "numlToken is the token the login answered with");
+}
+
+console.log("2c. tt-api.js: what counts as an answer (Amna's review of #135)");
+{
+  let reply = null;   // (url, options) -> Promise<Response>; null = the real server
+  const sent = [];
+  const { w } = await open("timetable/timetable-login.html", null, { wait: 800, setup(w) {
+    const real = w.fetch;
+    w.fetch = (u, o) => { if (!reply) return real(u, o); sent.push({ url: String(u), headers: (o && o.headers) || {} }); return reply(u, o); };
+  } });
+  const json = (status, body) => () => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+  const raw = (status, body) => () => Promise.resolve(new Response(body, { status }));
+  const outcome = (p) => p.then((data) => ({ ok: true, data }), (e) => ({ ok: false, status: e.status, message: e.message }));
+  const ask = (opts) => outcome(w.TTApi.request("GET", "/api/rooms", opts));
+
+  reply = raw(200, "");
+  let r = await ask();
+  check(!r.ok && r.status === 0 && /unexpected answer/.test(r.message), "an empty 200 is not a success: " + r.message);
+  reply = () => Promise.resolve(new Response(null, { status: 204 }));
+  r = await outcome(w.TTApi.request("DELETE", "/api/events/1"));
+  check(r.ok && r.data === null, "a 204 No Content is (the deletes)");
+  reply = raw(200, "<!doctype html><title>Netlify</title>");
+  r = await ask();
+  check(!r.ok && /unexpected answer/.test(r.message) && !/</.test(r.message), "an HTML 200 is not a success, and no HTML is shown");
+  reply = raw(200, "OK");
+  r = await ask();
+  check(!r.ok && /unexpected answer/.test(r.message), "plain text 200 is not a success either");
+
+  reply = json(422, { message: "The name field is required.", errors: { name: ["The name field is required."] } });
+  r = await ask();
+  check(!r.ok && r.status === 422 && r.message === "Please check the form: The name field is required.", "Laravel's own 422 shape: " + r.message);
+  reply = json(422, { detail: [{ loc: ["body", "end"], msg: "must be after start" }] });
+  r = await ask();
+  check(r.message === "Please check the form: end: must be after start", "a list of {loc, msg}: " + r.message);
+  reply = json(409, { detail: { message: "Clash with BSSE-5A", conflicts: [] } });
+  r = await ask();
+  check(r.status === 409 && r.message === "Clash with BSSE-5A", "an object detail (the swap 409): " + r.message);
+  reply = json(403, { detail: "Students can only see their own section's classes" });
+  r = await ask();
+  check(r.message === "Not allowed: Students can only see their own section's classes", "a string detail: " + r.message);
+  reply = raw(500, "<html>Server Error</html>");
+  r = await ask();
+  check(r.status === 500 && /^Server error \(500\)/.test(r.message), "a 500 HTML page: " + r.message);
+
+  reply = (u, o) => new Promise((resolve, reject) => o.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  r = await ask({ timeoutMs: 50 });
+  check(!r.ok && r.status === 0 && /took too long/.test(r.message), "no answer in time: " + r.message);
+  reply = () => Promise.reject(new TypeError("fetch failed"));
+  r = await ask();
+  check(!r.ok && r.status === 0 && /Cannot reach the server/.test(r.message), "no network: " + r.message);
+
+  w.localStorage.setItem("ttAuthToken", "stale-token");
+  reply = json(202, { detail: "sent" });
+  sent.length = 0;
+  await outcome(w.TTApi.request("POST", "/api/auth/forgot-password", { public: true, body: { identifier: "x@numl.edu.pk" } }));
+  await outcome(w.TTApi.request("GET", "/api/rooms"));
+  check(!("Authorization" in sent[0].headers), "a public call (forgot password) sends no Authorization");
+  check(sent[1].headers.Authorization === "Bearer stale-token", "a normal call sends the token");
+  reply = null;
 }
 
 console.log("3. Staff pages still work for staff");

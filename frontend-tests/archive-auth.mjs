@@ -4,6 +4,7 @@
 import { API, open, check, done, choose, submit, sleep, lastCode, login } from "./lib.mjs";
 
 const STUDENT = "numl-f24-55555@numls.edu.pk";
+const DEMO_STUDENT = "numl-f23-44330@numls.edu.pk";   // se-9244330's email (DemoSeed::STUDENT_EMAILS)
 const ADMIN = process.env.ADMIN_EMAIL || "test.admin@gmail.com";
 const PW = "student-pass-1";
 
@@ -22,15 +23,33 @@ async function tryLogin(page, identifier, password) {
   return { w, d, errors, msg: text(d, "msg"), link: d.querySelector("#msg a") };
 }
 
-console.log("1. Student login: students only");
+console.log("1. Student login: students only, with their NUML email only");
 {
-  const r = await tryLogin("login.html", "se-9244330", "frontend-test-1");
-  check(saved(r.w) && saved(r.w).role === "student" && r.msg === "", "a student logs in: " + r.msg);
+  const r = await tryLogin("login.html", DEMO_STUDENT, "frontend-test-1");
+  check(saved(r.w) && saved(r.w).role === "student" && r.msg === "", "a student logs in with their NUML email: " + r.msg);
 
-  for (const [who, what] of [["tr-100201", "teacher"], ["hod-100301", "HOD"], ["crd-100302", "coordinator"]]) {
+  // Email only (Amna's review of #133): a roll number or ID is refused before anything is sent.
+  for (const who of ["se-9244330", "numl-f24-26789"]) {
     const t = await tryLogin("login.html", who, "frontend-test-1");
-    check(/The Archive is for students/.test(t.msg), `a ${what} is turned away: ${t.msg}`);
-    check(!t.w.localStorage.getItem("numlToken") && !saved(t.w), `  and their token is thrown away`);
+    check(/Log in with your NUML email/.test(t.msg) && !t.w.localStorage.getItem("numlToken") && !saved(t.w),
+      `"${who}" is refused in the page: ${t.msg}`);
+  }
+
+  // Staff who type their email are turned away by role, and their token is thrown away.
+  // (The demo's staff have no email, so these are made here; CS has no HOD or coordinator.)
+  const admin = await login(ADMIN, "frontend-test-1");
+  const depts = await (await fetch(API + "/api/departments", { headers: { Authorization: "Bearer " + admin.token } })).json();
+  const dept = (code) => depts.find((x) => x.code === code).id;
+  for (const [role, email, code] of [["teacher", "staff.email@numl.edu.pk", "SE"], ["hod", "hod.email@numl.edu.pk", "CS"],
+    ["coordinator", "crd.email@numl.edu.pk", "CS"]]) {
+    const made = await fetch(API + "/api/auth/users", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + admin.token },
+      body: JSON.stringify({ name: "Staff " + role, identifier: email, password: "frontend-test-1", role, department_id: dept(code) })
+    });
+    check(made.status === 201, `a ${role} with a NUML staff email exists: ${made.status}`);
+    const t = await tryLogin("login.html", email, "frontend-test-1");
+    check(/The Archive is for students/.test(t.msg), `a ${role} is turned away: ${t.msg}`);
+    check(!t.w.localStorage.getItem("numlToken") && !saved(t.w), "  and their token is thrown away");
   }
 
   const a = await tryLogin("login.html", ADMIN, "frontend-test-1");
@@ -38,8 +57,8 @@ console.log("1. Student login: students only");
     "an admin is pointed to the admin login: " + a.msg);
   check(!a.w.localStorage.getItem("numlToken"), "  and nothing is kept");
 
-  const bad = await tryLogin("login.html", "se-9244330", "wrong-password");
-  check(bad.msg === "Wrong email/ID or password", "wrong password: " + bad.msg);
+  const bad = await tryLogin("login.html", DEMO_STUDENT, "wrong-password");
+  check(bad.msg === "Wrong email or password", "wrong password: " + bad.msg);
 
   const { d } = await open("login.html");
   const hrefs = [...d.querySelectorAll("a")].map((x) => x.getAttribute("href"));
@@ -149,8 +168,8 @@ console.log("4. Signup: students only in this page (teachers use the Timetable's
   check(!!w.localStorage.getItem("numlToken"), "  with a token");
   check(errors.length === 0, "no page errors " + errors.join("; "));
 
-  const again = await tryLogin("login.html", "numl-f24-55555", PW);
-  check(saved(again.w) && saved(again.w).role === "student", "the new student can log in on the student page");
+  const again = await tryLogin("login.html", STUDENT, PW);
+  check(saved(again.w) && saved(again.w).role === "student", "the new student can log in on the student page with their email");
 }
 
 console.log("5. Five wrong codes close the code form");
@@ -177,7 +196,10 @@ console.log("6. Forgot password");
 {
   const NEW = "student-pass-2";
   const { w, d, errors } = await open("forgot-password.html");
-  $(d, "fpId").value = "numl-f24-55555";
+  $(d, "fpId").value = "numl-f24-55555";   // the ID alone: email only, as on the login
+  submit(w, $(d, "fpIdStep")); await sleep(300);
+  check(/not a roll number or ID/.test(text(d, "fpIdMsg")) && $(d, "fpResetStep").hidden, "an ID is refused: " + text(d, "fpIdMsg"));
+  $(d, "fpId").value = STUDENT;
   submit(w, $(d, "fpIdStep")); await sleep(1500);
   check(!$(d, "fpResetStep").hidden, "code + new password step: " + text(d, "fpIdMsg"));
   await sleep(300);

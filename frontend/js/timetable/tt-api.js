@@ -12,8 +12,9 @@
         timetable login. Login is excluded because a wrong password is also a
         401 and must show a message, not reload the page.
      4. Every non-2xx status becomes an ApiError with a readable message. So
-        does a 2xx whose body isn't JSON (a wrong API_BASE or a proxy page),
-        and a request with no answer within REQUEST_TIMEOUT_MS.
+        does a 2xx whose body isn't JSON (a wrong API_BASE or a proxy page), an
+        empty 2xx other than 204 No Content, and a request with no answer
+        within REQUEST_TIMEOUT_MS.
 
    Load order: tt-config.js, tt-mock.js, tt-api.js, then the page scripts.
    ========================================================================== */
@@ -187,6 +188,10 @@
           }
           data = raw.trim().startsWith("<") ? null : { detail: raw.slice(0, 200) };
         }
+      } else if (status >= 200 && status < 300 && status !== 204) {
+        // An empty 200 is no answer either (Amna's review of #135): every success
+        // of this API has a JSON body, except 204 No Content (the deletes).
+        throw new ApiError(0, null, "The server sent an unexpected answer. Please try again later.");
       }
     } else {
       try {
