@@ -12,8 +12,14 @@
         logs them in; they land on their start page.
 
    The role is never sent: the backend decides it from the email, and signup
-   never makes anyone more than a teacher (HOD and coordinator are set by the
-   department's coordinator or an admin). The password goes to the server only
+   never makes anyone more than a teacher (a coordinator or an admin makes a
+   HOD; an admin makes a coordinator, or a coordinator hands over).
+
+   GET /api/auth/signup-options says whether teacher signup is open
+   (staff_signup) and which email endings it takes (staff_domains). Closed: the
+   forms are hidden. A backend older than that field: the page assumes it is
+   open with tt-config.js's STAFF_EMAIL_DOMAIN, and the server's "Signup is for
+   students" answer is turned into the same closed message. The password goes to the server only
    and is cleared from the form once it has been sent.
 
    Every check here is only a hint; the backend rechecks all of them.
@@ -31,7 +37,8 @@
   const deptSelect = $("suDept");
 
   let email = "";
-  let departmentsLoaded = false;
+  let staffDomains = [C.STAFF_EMAIL_DOMAIN];   // until signup-options answers
+  let optionsLoad = null;                       // the one GET, shared
   let stopResendWait = () => {};
 
   function goTo(step) {
@@ -55,16 +62,48 @@
     const at = typed.indexOf("@");
     if (at < 1 || at !== typed.lastIndexOf("@") || /\s/.test(typed)) return "Enter your NUML email address.";
     const domain = typed.slice(at + 1);
-    if (domain === C.STAFF_EMAIL_DOMAIN) return null;
+    if (staffDomains.includes(domain)) return null;
     if (STUDENT_DOMAINS.includes(domain)) return "That's a student email. Students sign up in the Archive (link below).";
-    return "Use your NUML email, ending in @" + C.STAFF_EMAIL_DOMAIN + ".";
+    return "Use your NUML email, ending in " + endings() + ".";
   }
 
-  function passwordError(pw, pw2) {
-    if (pw.length < C.MIN_PASSWORD || new TextEncoder().encode(pw).length > C.MAX_PASSWORD) {
-      return "Password must be " + C.MIN_PASSWORD + " to " + C.MAX_PASSWORD + " characters.";
-    }
-    return pw === pw2 ? null : "The two passwords don't match.";
+  const endings = () => staffDomains.map((d) => "@" + d).join(" or ");
+
+  /* Teacher signup is closed on the server: no form, one message. */
+  function showClosed() {
+    stopResendWait();
+    clearPasswords();
+    Object.values(steps).forEach((f) => { f.hidden = true; });
+    $("suAfter").hidden = true;
+    $("suClosed").hidden = false;
+  }
+
+  /* The server's answer when the email's domain is not open for signup and
+     staff signup is closed (backend SignupController::numlEmail, api-contract.md).
+     Only this exact start: any other 400 is shown as the server wrote it. */
+  const isClosedAnswer = (err) => err && err.status === 400 && /^Signup is for students\./.test(err.message || "");
+
+  function failed(msg, err) {
+    if (isClosedAnswer(err)) { showClosed(); return; }
+    T.show(msg, T.isLockout(err) ? T.LOCKED : err.message, true);
+  }
+
+  /* Departments, and whether signup is open. Asked once, when the page opens. */
+  function loadOptions() {
+    optionsLoad = optionsLoad || window.TTApi.request("GET", "/api/auth/signup-options", { redirectOn401: false, public: true })
+      .then((options) => {
+        if (options.staff_signup === false) { showClosed(); return options; }
+        if (Array.isArray(options.staff_domains) && options.staff_domains.length) {
+          staffDomains = options.staff_domains;
+          $("suDomainHint").textContent = "Your official email, ending in " + endings() + ".";
+          $("suEmail").placeholder = "name@" + staffDomains[0];
+        }
+        deptSelect.replaceChildren(option("", "Choose your department"));
+        options.departments.forEach((d) => deptSelect.appendChild(option(d.id, d.name)));
+        return options;
+      })
+      .catch((err) => { optionsLoad = null; throw err; });   // asked again on Continue
+    return optionsLoad;
   }
 
   function option(value, text) {
@@ -75,6 +114,7 @@
   }
 
   if (T.mockNotice("suDemo", Object.values(steps))) return;
+  loadOptions().catch(() => {});   // a failure is shown when they press Continue
 
   /* ---- Step 1: email ---------------------------------------------------- */
   steps.email.addEventListener("submit", async (event) => {
@@ -82,29 +122,25 @@
     const msg = $("suEmailMsg");
     const typed = $("suEmail").value.trim().toLowerCase();
     if (!typed) { T.show(msg, "Enter your NUML email.", true); return; }
-    const problem = emailError(typed);
-    if (problem) { T.show(msg, problem, true); return; }
 
+    const btn = steps.email.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      const options = await loadOptions();
+      if (options.staff_signup === false) return;   // showClosed() already ran
+    } catch (err) {
+      T.show(msg, "Could not load the departments. " + err.message, true);
+      return;
+    } finally {
+      btn.disabled = false;
+    }
+
+    const problem = emailError(typed);   // after the load: it needs staff_domains
+    if (problem) { T.show(msg, problem, true); return; }
     email = typed;
     $("suUsername").value = email;   // pairs the password with the email for password managers
     $("suEmailShown").textContent = email;
     T.show(msg, "");
-
-    if (!departmentsLoaded) {
-      const btn = steps.email.querySelector("button[type=submit]");
-      btn.disabled = true;
-      try {
-        const options = await window.TTApi.request("GET", "/api/auth/signup-options", { redirectOn401: false, public: true });
-        deptSelect.replaceChildren(option("", "Choose your department"));
-        options.departments.forEach((d) => deptSelect.appendChild(option(d.id, d.name)));
-        departmentsLoaded = true;
-      } catch (err) {
-        T.show(msg, "Could not load the departments. " + err.message, true);
-        return;
-      } finally {
-        btn.disabled = false;
-      }
-    }
     goTo("details");
   });
 
@@ -119,7 +155,7 @@
     // Quick checks, in the order of the form, so the first problem is shown
     if (!name) { T.show(msg, "Enter your full name.", true); $("suName").focus(); return; }
     if (!deptSelect.value) { T.show(msg, "Choose your department.", true); deptSelect.focus(); return; }
-    const pwProblem = passwordError($("suPassword").value, $("suPassword2").value);
+    const pwProblem = T.passwordError($("suPassword").value, $("suPassword2").value);
     if (pwProblem) { T.show(msg, pwProblem, true); $("suPassword").focus(); return; }
 
     const btn = $("suDetailsBtn");
@@ -140,7 +176,7 @@
       goTo("code");
     } catch (err) {
       // 409: this email already has an account (the server says so)
-      T.show(msg, T.isLockout(err) ? T.LOCKED : err.message, true);
+      failed(msg, err);
     } finally {
       btn.disabled = false;
     }
@@ -170,6 +206,7 @@
         T.show(msg, T.LOCKED, true);
         return;
       }
+      if (isClosedAnswer(err)) { showClosed(); return; }   // closed while the code was in the inbox
       T.show(msg, err.status === 400 ? err.message + " Use \"Change details\" to send it again." : err.message, true);
       btn.disabled = false;
     }
@@ -206,6 +243,7 @@
         T.show(msg, T.LOCKED, true);
         return;
       }
+      if (isClosedAnswer(err)) { showClosed(); return; }
       T.show(msg, err.message, true);
       $("suCode").select();
       btn.disabled = false;

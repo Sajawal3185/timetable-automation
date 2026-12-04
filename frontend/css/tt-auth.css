@@ -5,7 +5,8 @@
 
    auth.css is shared with the Archive's login pages, so it is not
    changed. Everything here is scoped by the tt-auth body class, so no
-   Archive page can change.
+   Archive page can change. Much of it mirrors css/auth-steps.css (the
+   Archive's signup and forgot steps): a fix there likely belongs here too.
    ========================================================= */
 
 /* Tall forms (signup) scroll instead of being cut off on short screens */

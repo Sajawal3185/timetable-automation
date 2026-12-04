@@ -50,6 +50,16 @@ console.log("1. The coordinator's department page");
   check(/My Department: Software Engineering \(SE\)/.test(text(d, "dpTitle")), "title: " + text(d, "dpTitle"));
   const tabs = [...d.querySelectorAll(".dp-tab")].filter((t) => !t.hidden).map((t) => t.textContent);
   check(tabs.join() === "Staff,Uploads,Rooms,Events" && !$(d, "dpStaff").hidden, "four tabs, Staff open: " + tabs.join());
+  // Tabs: selected state, panel links, one tab stop, arrow keys
+  const tabEls = [...d.querySelectorAll(".dp-tab")];
+  check(tabEls.every((t) => $(d, t.getAttribute("aria-controls")).getAttribute("aria-labelledby") === t.id) &&
+    tabEls.map((t) => t.getAttribute("aria-selected") + t.tabIndex).join() === "true0,false-1,false-1,false-1",
+    "tabs: aria-controls, aria-labelledby, aria-selected, one tab stop");
+  tabEls[0].focus();
+  tabEls[0].dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  check(d.activeElement === tabEls[3] && !$(d, "dpEvents").hidden, "Left from the first tab wraps to Events");
+  tabEls[3].dispatchEvent(new w.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+  check(d.activeElement === tabEls[0] && !$(d, "dpStaff").hidden, "Home goes back to Staff");
   const labels = [...d.querySelectorAll("nav a")].map((a) => a.textContent);
   check(labels.includes("Department"), "the nav has Department");
 
@@ -61,6 +71,7 @@ console.log("1. The coordinator's department page");
   check(buttonIn(fresh, "Make HOD").disabled && /already has a HOD \(Ms. Sara Khan\)/.test(buttonIn(fresh, "Make HOD").title),
     "Make HOD is closed while SE has one");
   check(/HOD: Ms. Sara Khan · Coordinator: Mr. Kamran Shah/.test(text(d, "dpStaffMsg")), "summary: " + text(d, "dpStaffMsg"));
+  check(/change the current one back to teacher first/.test(text(d, "dpStaffMsg")), "why Make HOD is closed, without a tooltip");
 
   // link the new teacher to the record that had no account
   const select = fresh.querySelector("select");
@@ -96,6 +107,19 @@ console.log("1. The coordinator's department page");
     "dry-run report: " + text(d, "dpReport").slice(0, 120));
   check(/student count should be a whole number/.test(text(d, "dpReport")), "the bad row is listed");
   check(!$(d, "dpSave").disabled, "Save opens after a good check");
+  // Another file or kind after the check: the check no longer applies.
+  chooseFile(w, d, "other.csv", "Section,Semester,Students\nBSSE-9Z,9,10\n");
+  check($(d, "dpSave").disabled && !$(d, "dpReportCard"), "a new file closes Save and clears the report");
+  chooseFile(w, d, "sections.csv", "Section,Semester,Students\nBSSE-9A,9,41\nBSSE-9B,9,0\n");
+  submit(w, $(d, "dpUploadForm"));
+  await until(() => !$(d, "dpSave").disabled);
+  $(d, "dpKind").value = "courses";
+  $(d, "dpKind").dispatchEvent(new w.Event("change"));
+  check($(d, "dpSave").disabled && !$(d, "dpReportCard"), "another kind closes Save too");
+  $(d, "dpKind").value = "sections";
+  $(d, "dpKind").dispatchEvent(new w.Event("change"));
+  submit(w, $(d, "dpUploadForm"));
+  await until(() => !$(d, "dpSave").disabled);
   const before = (await api("GET", "/api/sections?department_id=" + se.id, admin.token)).data.length;
   $(d, "dpSave").click();
   await until(() => /^Saved/.test(text(d, "dpUploadMsg")));
@@ -151,6 +175,17 @@ console.log("2. A HOD: uploads, rooms and events, no staff");
   const hod = await login("new.teacher@numl.edu.pk", "teacher-pass-1");
   const { d } = await open("timetable/department.html", hod, { side: "timetable", wait: 2000 });
   check($(d, "dpTabStaff").hidden && !$(d, "dpUploads").hidden, "no Staff tab; Uploads opens");
+
+  // The API refuses a HOD the staff endpoints too, not only the hidden tab.
+  const teachers = (await api("GET", "/api/admin/users?role=teacher&department_id=" + se.id, admin.token)).data;
+  const raza = teachers.find((u) => u.name === "Dr. Ahmed Raza");
+  const bilal = (await api("GET", "/api/teachers?department_id=" + se.id, admin.token)).data.find((r) => r.name === "Mr. Bilal Ahmed");
+  const asHod = await Promise.all([
+    api("GET", "/api/admin/users?department_id=" + se.id, hod.token),
+    api("PUT", "/api/admin/users/" + raza.id, hod.token, { role: "hod" }),
+    api("PUT", "/api/admin/users/" + raza.id, hod.token, { teacher_id: bilal.id })
+  ]);
+  check(asHod.every((r) => r.status === 403), "a HOD's token gets 403 on list, make HOD and link: " + asHod.map((r) => r.status).join());
 }
 
 console.log("3. An admin picks the department");
@@ -160,20 +195,45 @@ console.log("3. An admin picks the department");
   check(!$(d, "dpPick").hidden && $(d, "dpDept").value === String(se.id), "the picker shows SE");
   const teacher = rowOf(d, "dpStaffTable", "Dr. Ahmed Raza");
   check(buttonIn(teacher, "Make coordinator").disabled, "Make coordinator is closed while SE has one");
+  const raza = (await api("GET", "/api/admin/users?role=teacher&department_id=" + se.id, admin.token)).data.find((u) => u.name === "Dr. Ahmed Raza");
+  const twice = await api("PUT", "/api/admin/users/" + raza.id, admin.token, { role: "coordinator" });
+  check(twice.status === 409 && /already has a coordinator/.test(twice.data.detail), "the API refuses a second coordinator: " + twice.status + " " + twice.data.detail);
+
+  // A check made for SE must not be saved into CS.
+  [...d.querySelectorAll(".dp-tab")].find((t) => t.textContent === "Uploads").click();
+  $(d, "dpKind").value = "sections";
+  $(d, "dpKind").dispatchEvent(new w.Event("change"));
+  chooseFile(w, d, "sections.csv", "Section,Semester,Students\nBSSE-9C,9,30\n");
+  submit(w, $(d, "dpUploadForm"));
+  await until(() => !$(d, "dpSave").disabled);
   check(!$(d, "dpEvWideLabel").hidden, "an admin may add university-wide events");
   const cs = [...$(d, "dpDept").options].find((o) => /\(CS\)/.test(o.textContent));
   $(d, "dpDept").value = cs.value;
   $(d, "dpDept").dispatchEvent(new w.Event("change"));
   await until(() => /Computer Science/.test(text(d, "dpTitle")));
   check(/Department: Computer Science \(CS\)/.test(text(d, "dpTitle")), "switched to CS: " + text(d, "dpTitle"));
+  check($(d, "dpSave").disabled && !$(d, "dpReportCard") && text(d, "dpUploadMsg") === "", "Save closed and the SE report gone");
+  await until(() => !rowOf(d, "dpStaffTable", "Dr. Ahmed Raza"));
+  const staff = rows(d, "dpStaffTable").map((tr) => tr.cells[0].textContent);
+  check(!staff.some((n) => /Ahmed Raza|Kamran Shah|Sara Khan/.test(n)), "no SE staff left in the table: " + staff.join(", "));
+  check(!rows(d, "dpRoomsTable").some((tr) => /R-950|SE-LAB-9/.test(tr.cells[0].textContent)), "no SE rooms left");
 }
 
 console.log("4. The coordinator hands over and becomes a teacher");
 {
   const coordinator = await login("crd-100302");
-  const { d } = await open("timetable/department.html", coordinator, { side: "timetable", wait: 2000 });
+  const { w, d } = await open("timetable/department.html", coordinator, { side: "timetable", wait: 2000 });
   await until(() => !!rowOf(d, "dpStaffTable", "Dr. Ahmed Raza"));
-  buttonIn(rowOf(d, "dpStaffTable", "Dr. Ahmed Raza"), "Hand over coordinator").click();   // confirm() says yes in the tests
+  // Cancel first: nothing changes.
+  let asked = "";
+  w.confirm = (m) => { asked = m; return false; };
+  buttonIn(rowOf(d, "dpStaffTable", "Dr. Ahmed Raza"), "Hand over coordinator").click();
+  await sleep(800);
+  check(/Make Dr\. Ahmed Raza the coordinator of SE\?/.test(asked) && /You will become a teacher/.test(asked), "the confirm names them and says you become a teacher");
+  const still = await (await fetch(API + "/api/auth/me", { headers: { Authorization: "Bearer " + coordinator.token } })).json();
+  check(still.role === "coordinator" && $(d, "dpNotice").hidden && !!rowOf(d, "dpStaffTable", "Dr. Ahmed Raza"), "Cancel changes nothing");
+  w.confirm = () => true;
+  buttonIn(rowOf(d, "dpStaffTable", "Dr. Ahmed Raza"), "Hand over coordinator").click();
   await until(() => !$(d, "dpNotice").hidden);
   check(/Dr. Ahmed Raza is the coordinator of SE now, and you are a teacher/.test(text(d, "dpNotice")), "notice: " + text(d, "dpNotice"));
   const me = await (await fetch(API + "/api/auth/me", { headers: { Authorization: "Bearer " + coordinator.token } })).json();

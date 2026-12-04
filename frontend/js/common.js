@@ -31,7 +31,8 @@
     gpa: "gpacal.html",
     review: "review-uploads.html",
     students: "admin-students.html",
-    timetable: "my-timetable.html"
+    timetable: "my-timetable.html",
+    timetableLogin: "timetable/timetable-login.html"   // the Timetable app (staff); relative to html/
   };
 
   /* Pages that work WITHOUT being logged in. Everything else is protected. */
@@ -133,6 +134,7 @@
 
   function logout() {
     const target = loginPage();   // before the user is forgotten
+    if (window.NUMLBell) window.NUMLBell.stop();   // no count requests while the login page loads
     clearSession();
     window.location.href = target;
   }
