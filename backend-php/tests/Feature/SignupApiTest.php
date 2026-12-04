@@ -177,6 +177,15 @@ class SignupApiTest extends TestCase
             ['BSSE-5A' => $this->se->id, 'BSCS-3B' => $this->cs->id],
             array_column($data['sections'], 'department_id', 'name'),
         );
+        $this->assertSame([true, ['numl.edu.pk']], [$data['staff_signup'], $data['staff_domains']]);
+    }
+
+    public function test_signup_options_say_when_teacher_signup_is_closed(): void
+    {
+        config(['timetable.signup.staff_domains' => []]);   // SIGNUP_STAFF_DOMAINS= on Render
+
+        $this->getJson('/api/auth/signup-options')->assertOk()
+            ->assertJsonPath('staff_signup', false)->assertJsonPath('staff_domains', []);
     }
 
     // ------------------------------------------------------------ student and staff signup
