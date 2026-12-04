@@ -119,7 +119,9 @@ class AdminUserController extends Controller
             $oldRole = $user->role;
 
             if (array_key_exists('role', $data)) {
-                $me = User::whereKey($me->id)->lockForUpdate()->first();   // a hand over changes it too
+                // The closure's own $me, read again under a lock: a hand over changes
+                // it too, and two requests from the same coordinator must queue here.
+                $me = User::whereKey($me->id)->lockForUpdate()->first();
                 $handedOver = RoleChange::apply($me, $user, $data['role']);
                 if ($handedOver) {
                     $me->save();   // first, so checkLead() and the unique index see one coordinator
@@ -139,7 +141,12 @@ class AdminUserController extends Controller
                 }
                 $user->department_id = $data['department_id'];
             }
-            RoleChange::checkLead($user);
+            // Only when this request changes them: an old HOD saved without a
+            // department (before the rule) can still get other edits, such as a
+            // teacher record; an admin gives them a department.
+            if ($user->isDirty(['role', 'department_id'])) {
+                RoleChange::checkLead($user);
+            }
             // Accounts without an email (admin-made staff, roster students) can't use
             // forgot-password; the admin sets a new one and tells them. Old sessions end.
             // Never an account with an email (it has forgot-password, and this would be
@@ -149,11 +156,12 @@ class AdminUserController extends Controller
             // first, in another request, still works. It keeps admin passwords out of
             // this screen, and every step is in the log (role changed, password set).
             if (array_key_exists('password', $data)) {
-                if ($user->email !== null) {
-                    abort(400, 'This account has an email: its owner uses Forgot password');
-                }
+                // The admin check first: an admin with an email gets the admin message.
                 if ($oldRole === Roles::ADMIN || $user->role === Roles::ADMIN) {
                     abort(400, "An admin's password can't be set here");
+                }
+                if ($user->email !== null) {
+                    abort(400, 'This account has an email: its owner uses Forgot password');
                 }
                 $user->password_hash = Security::hashPassword($data['password']);
                 $user->token_version = (int) $user->token_version + 1;

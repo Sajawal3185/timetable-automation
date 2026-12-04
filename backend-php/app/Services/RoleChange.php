@@ -99,7 +99,9 @@ final class RoleChange
     {
         $who = $name !== null && $name !== '' ? " ($name)" : '';
 
-        return "$departmentCode already has ".self::LABELS[$role]."$who. Change them back to teacher first.";
+        $label = self::LABELS[$role] ?? "a $role";   // a lead role added later still reads well
+
+        return "$departmentCode already has $label$who. Change them back to teacher first.";
     }
 
     /** A coordinator links only teacher records of their own department. */

@@ -17,6 +17,13 @@ class Security
     /** bcrypt only looks at the first 72 BYTES; longer passwords are refused, never cut. */
     public const MAX_PASSWORD_BYTES = 72;
 
+    /**
+     * Admins' passwords: 12 characters at least, not 8 (review of #132). An admin
+     * account can do the most, logs in with a personal email that may be reused
+     * elsewhere, and the login limits slow guessing but don't stop it.
+     */
+    public const ADMIN_MIN_PASSWORD = 12;
+
     /** firebase/php-jwt refuses shorter HS256 keys; Python's settings check the same. */
     public const MIN_SECRET_BYTES = 32;
 
