@@ -182,6 +182,21 @@ Run it."],
         $this->as('admin')->postJson('/api/software-resources', $this->sw(['platforms' => str_repeat('x', 101)]))->assertStatus(422);
     }
 
+    public function test_lists_are_tidied_and_search_characters_are_plain(): void   // review of #144
+    {
+        $admin = $this->as('admin');
+        $a = $admin->postJson('/api/software-resources', $this->sw(['name' => '100% Tool', 'category' => 'I_E',
+            'courses' => ' Data Structures,OOP , ,', 'platforms' => 'Windows,macOS']))->assertStatus(201)->json();
+        $this->assertSame(['Data Structures, OOP', 'Windows, macOS'], [$a['courses'], $a['platforms']]);
+        $admin->putJson("/api/software-resources/{$a['id']}", ['courses' => ' , '])->assertOk()->assertJsonPath('courses', null);
+
+        $ids = fn (string $q) => array_column($this->as('student')->getJson('/api/software-resources?'.$q)->json(), 'id');
+        $this->assertSame([$a['id']], $ids('q=%25'));                 // a literal %, not "anything"
+        $this->assertSame([], $ids('q=_x_'));
+        $this->assertSame([$a['id']], $ids('category=i_e'));          // the whole category, any case
+        $this->assertNotContains($a['id'], $ids('category=IDE'));     // _ is not a wildcard
+    }
+
     public function test_paging_limits(): void
     {
         $this->as('student')->getJson('/api/software-resources?limit=0')->assertStatus(422);
