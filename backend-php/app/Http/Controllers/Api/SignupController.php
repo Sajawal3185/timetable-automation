@@ -170,9 +170,14 @@ class SignupController extends Controller
 
                 return $user->fresh();
             });
-        } catch (UniqueConstraintViolationException) {
+        } catch (QueryException $e) {
             // Another verify won the race; the unique indexes on email, identifier
-            // and roll_number turned this one away. Say which.
+            // and roll_number turned this one away. Say which. Two verifies mostly just
+            // wait on those indexes, but MySQL may still pick one as a deadlock victim
+            // (as in signup and resend): that is the same race, not a server error.
+            if (! $e instanceof UniqueConstraintViolationException && ! $this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
             abort(409, $pending->roll_number !== null && $this->rollTaken($pending->roll_number)
                 ? self::ROLL_TAKEN : self::ALREADY_REGISTERED);
         }
@@ -257,6 +262,11 @@ class SignupController extends Controller
             abort(400, EmailCodes::WRONG_CODE);   // same answer as a wrong code: no account probing
         }
         $code = EmailCodes::check($user->email, 'reset', $data['code']);
+        // Checked only after the code, so this answer can't tell anyone which
+        // accounts are admins. The code is not used up: try again with a longer one.
+        if ($user->role === Roles::ADMIN && mb_strlen($data['new_password']) < Security::ADMIN_MIN_PASSWORD) {
+            abort(422, 'An admin password needs at least '.Security::ADMIN_MIN_PASSWORD.' characters.');
+        }
 
         DB::transaction(function () use ($user, $code, $data) {
             $user->forceFill([

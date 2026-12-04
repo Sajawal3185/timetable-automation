@@ -62,8 +62,8 @@ class AdminCreate extends Command
 
             return self::FAILURE;
         }
-        if (Identifiers::findAccount($email) !== null) {
-            $this->error("$email already has an account.");
+        if (Identifiers::findAccount($email) !== null) {   // its identifier or its email
+            $this->error("$email already has an account. This command never turns an existing account into an admin: use another email.");
 
             return self::FAILURE;
         }
@@ -71,7 +71,9 @@ class AdminCreate extends Command
             return self::FAILURE;
         }
 
-        // A typo would send this account's reset codes to a stranger's inbox.
+        // A typo would send this account's reset codes to a stranger's inbox. Asked
+        // before the database question (admin:reset-password has no such step: its
+        // email must already be an admin's), so a mistyped email stops early.
         if (Identifiers::normalize((string) $this->ask('Type the email again')) !== $email) {
             $this->error('The two emails are not the same. Nothing was saved.');
 

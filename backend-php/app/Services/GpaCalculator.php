@@ -38,12 +38,9 @@ final class GpaCalculator
             return $g;
         }
 
-        // Same text as Python: sorted(GRADE_POINTS) + sorted(EXCLUDED_GRADES), printed as a list.
-        $scale = array_keys(self::GRADE_POINTS);
-        $excluded = self::EXCLUDED_GRADES;
-        sort($scale, SORT_STRING);
-        sort($excluded, SORT_STRING);
-        $allowed = '['.implode(', ', array_map(fn ($x) => "'$x'", [...$scale, ...$excluded])).']';
+        // The scale in its own order (A+ down to F), then the excluded ones, as the
+        // contract lists them (review of #145; Python sorted them alphabetically).
+        $allowed = '['.implode(', ', array_map(fn ($x) => "'$x'", [...array_keys(self::GRADE_POINTS), ...self::EXCLUDED_GRADES])).']';
 
         throw new InvalidArgumentException('Unknown grade: '."'".($grade ?? '')."'".". Allowed: $allowed");
     }

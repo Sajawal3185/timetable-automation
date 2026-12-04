@@ -477,6 +477,28 @@ class SignupApiTest extends TestCase
         $migration->up();   // stops before touching the table
     }
 
+    public function test_the_roll_number_migration_clears_blank_roll_numbers_first(): void
+    {
+        if (DB::getDriverName() !== 'sqlite') {
+            // MySQL commits on ALTER TABLE, which would leave these rows behind for the next tests
+            $this->markTestSkipped('needs SQLite, whose schema changes roll back with the test');
+        }
+        $migration = require database_path('migrations/2026_11_30_000002_unique_users_roll_number.php');
+        $migration->down();   // older data, from before the index
+
+        $a = User::factory()->role('student')->create(['roll_number' => '']);
+        $b = User::factory()->role('student')->create(['roll_number' => '  ']);
+        $c = User::factory()->role('student')->create(['roll_number' => 'se-1111111']);
+
+        $migration->up();   // two blank ones are not a duplicate: no exception
+
+        $this->assertNull($a->fresh()->roll_number);
+        $this->assertNull($b->fresh()->roll_number);
+        $this->assertSame('se-1111111', $c->fresh()->roll_number);
+        $this->expectException(UniqueConstraintViolationException::class);   // and the index is back
+        User::factory()->role('student')->create(['roll_number' => 'se-1111111']);
+    }
+
     public function test_the_database_allows_one_account_per_roll_number(): void
     {
         // what stops two verifies that both passed the check a moment apart
@@ -711,6 +733,20 @@ class SignupApiTest extends TestCase
         // the code is single use
         $this->postJson('/api/auth/reset-password', ['identifier' => self::STUDENT, 'code' => $code, 'new_password' => 'another-pass1'])
             ->assertStatus(400);
+    }
+
+    public function test_an_admins_new_password_needs_12_characters(): void
+    {
+        User::factory()->role('admin')->create(['identifier' => 'boss@gmail.com', 'email' => 'boss@gmail.com']);
+        $this->postJson('/api/auth/forgot-password', ['identifier' => 'boss@gmail.com'])->assertStatus(202);
+        $code = $this->lastCode('boss@gmail.com');
+        $body = ['identifier' => 'boss@gmail.com', 'code' => $code];
+
+        $this->postJson('/api/auth/reset-password', [...$body, 'new_password' => 'eleven-char'])   // 11: fine for anyone else
+            ->assertStatus(422)->assertExactJson(['detail' => 'An admin password needs at least 12 characters.']);
+        $this->postJson('/api/auth/reset-password', [...$body, 'new_password' => 'twelve-chars'])   // the code still works
+            ->assertOk();
+        $this->login('boss@gmail.com', 'twelve-chars')->assertOk();
     }
 
     public function test_reset_with_a_wrong_code_or_unknown_account_is_refused(): void

@@ -7,7 +7,9 @@ use App\Models\Event;
 use App\Models\Teacher;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
@@ -68,6 +70,24 @@ class CoordinatorTest extends TestCase
 
         $this->expectException(UniqueConstraintViolationException::class);
         User::factory()->coordinator()->create(['department_id' => $this->se->id]);
+    }
+
+    public function test_the_migration_rolls_back_and_forward_without_coordinators(): void
+    {
+        if (DB::getDriverName() !== 'sqlite') {
+            // MySQL commits on ALTER TABLE, which would leave this test's rows behind
+            $this->markTestSkipped('needs SQLite, whose schema changes roll back with the test');
+        }
+        $migration = require database_path('migrations/2026_12_03_000001_add_coordinator_role.php');
+        $this->coordinator->forceFill(['role' => 'teacher'])->save();   // down() needs no coordinators
+
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('users', 'lead_department_id'));
+        $migration->up();
+
+        User::factory()->hod()->create(['department_id' => $this->se->id]);
+        $this->expectException(UniqueConstraintViolationException::class);   // the index is back
+        User::factory()->hod()->create(['department_id' => $this->se->id]);
     }
 
     public function test_hod_and_coordinator_are_two_people(): void
@@ -170,6 +190,39 @@ class CoordinatorTest extends TestCase
 
         $this->putJson("/api/admin/users/{$ali->id}", ['role' => 'coordinator', 'teacher_id' => $linked->id])->assertStatus(409);
         $this->assertSame(['coordinator', 'teacher'], [$this->coordinator->fresh()->role, $ali->fresh()->role]);
+    }
+
+    public function test_a_lead_without_a_department_is_refused_and_nothing_changes(): void
+    {
+        $loose = User::factory()->teacher()->create(['name' => 'No Dept', 'department_id' => null]);
+
+        // a coordinator can't even see them (canManage needs the same department), so
+        // a hand over to someone without a department never reaches checkLead
+        $this->asUser($this->coordinator);
+        $this->putJson("/api/admin/users/{$loose->id}", ['role' => 'coordinator'])->assertNotFound();
+
+        $this->asUser($this->admin);
+        foreach (['coordinator', 'hod'] as $role) {
+            $this->putJson("/api/admin/users/{$loose->id}", ['role' => $role])->assertStatus(400)
+                ->assertExactJson(['detail' => "department_id is required when role is $role"]);
+        }
+        $this->assertSame(['teacher', 'coordinator'], [$loose->fresh()->role, $this->coordinator->fresh()->role]);
+    }
+
+    public function test_an_old_hod_without_a_department_can_still_be_edited(): void
+    {
+        // saved before the rule (forceFill skips the API's checks)
+        $old = User::factory()->teacher()->create(['name' => 'Old HOD', 'department_id' => null]);
+        $old->forceFill(['role' => 'hod'])->save();
+        $record = Teacher::factory()->create(['department_id' => $this->se->id]);
+        $this->asUser($this->admin);
+
+        $this->putJson("/api/admin/users/{$old->id}", ['teacher_id' => $record->id])->assertOk();   // role untouched
+        $this->putJson("/api/admin/users/{$old->id}", ['department_id' => $this->cs->id])->assertOk()
+            ->assertJsonPath('department_id', $this->cs->id);
+        // taking the department away again is a change, so it is checked
+        $this->putJson("/api/admin/users/{$old->id}", ['department_id' => null])->assertStatus(400);
+        $this->assertSame($this->cs->id, $old->fresh()->department_id);
     }
 
     // ------------------------------------------------------------ events

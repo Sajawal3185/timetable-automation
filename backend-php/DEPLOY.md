@@ -120,6 +120,9 @@ The Archive's software page reads its list from the database: `demo:seed` adds t
 60 starting tools, and a database without demo data gets them with
 `php artisan software:defaults` (once; it only adds tools whose name is missing,
 so it never undoes an admin's edits). After that, admins keep the list.
+**Don't run either command on production once admins have started removing
+tools:** each brings back every starting tool whose name is missing, including
+the ones an admin deleted on purpose. (`demo:seed` is for staging and demos only.)
 
 Close that terminal afterwards, so the next command doesn't hit staging by accident.
 
@@ -137,8 +140,23 @@ accounts. It asks you to type the email again (a typo would send your reset
 codes to a stranger), then shows the database (driver / host / name) and asks
 **"Write to this database?"**: check it before answering yes. The password is
 asked twice at a hidden prompt and only its hash is saved; never put it in a
-command, a seeder or git. Run it on staging now, and again on production after
-the cutover (the databases are separate).
+command, a seeder or git. Admin passwords need **12 characters** at least (8 for
+everyone else). Run it on staging now, and again on production after the
+cutover (the databases are separate).
+
+Each of you needs that database's `DB_URL` on your own laptop. Pass it in
+person or through a password manager, never in a group chat or an email.
+
+Then log in once as admin and open **Review uploads** (`?status=pending`): an
+upload made before your account existed has no notification for you.
+
+| Admin | Staging | Production |
+|---|---|---|
+| 1 | [ ] | [ ] |
+| 2 | [ ] | [ ] |
+| 3 | [ ] | [ ] |
+| 4 | [ ] | [ ] |
+| 5 | [ ] | [ ] |
 
 A forgotten admin password:
 
@@ -164,6 +182,10 @@ refuses a password for an admin or for any account with an email.
   after that takes about a minute.
 - Logs: Render → **Logs**. Laravel writes to the log stream (`LOG_CHANNEL=stderr`).
 - Every push to `main` that touches `backend-php/` redeploys (Render's auto-deploy).
+- **Before the first deploy with the NUML grading scale (#145)**, back up
+  `grade_records` (Aiven → the database → Backups, or
+  `mysqldump ... timetable_php grade_records`): its migration moves old A-, B-
+  and C- grades to B+, C+ and D+ and can't be undone.
 
 ## Uploads: Supabase Storage
 

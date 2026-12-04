@@ -19,7 +19,7 @@ class StoreExamPaperRequest extends FormRequest
             'term' => ['required', 'string', 'max:40'],        // e.g. "Fall 2025"
             'exam_type' => ['required', Rule::in(self::TYPES)],
             'year' => ['nullable', 'integer', 'between:1990,2100'],
-            // HOD/admin only; a teacher's upload always uses their own name (InstructorName)
+            // an admin names any instructor, a student theirs (InstructorName)
             'instructor_name' => ['nullable', 'string', 'max:100'],
             'file' => ['required', 'file'],
         ];

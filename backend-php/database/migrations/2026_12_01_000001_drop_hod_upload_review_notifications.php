@@ -8,6 +8,10 @@ use Illuminate\Support\Facades\DB;
  * about uploads waiting for review before that; those notifications now lead to
  * a 404 for them, so they go. Admins' notifications, and every other type, stay.
  * Uploads that were waiting for an HOD are now in the admins' queue as they are.
+ * The admins were told about them already: until 1 Dec every upload_pending went
+ * to the active admins AND the department's HOD. Only an admin made after an
+ * upload (admin:create) has no notice for it, so DEPLOY.md says to open the
+ * review queue (?status=pending) once after making the admins.
  */
 return new class extends Migration
 {
