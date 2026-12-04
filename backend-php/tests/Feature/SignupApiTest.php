@@ -451,6 +451,10 @@ class SignupApiTest extends TestCase
 
     public function test_the_roll_number_migration_clears_blank_roll_numbers_first(): void
     {
+        if (DB::getDriverName() !== 'sqlite') {
+            // MySQL commits on ALTER TABLE, which would leave these rows behind for the next tests
+            $this->markTestSkipped('needs SQLite, whose schema changes roll back with the test');
+        }
         $migration = require database_path('migrations/2026_11_30_000002_unique_users_roll_number.php');
         $migration->down();   // older data, from before the index
 
