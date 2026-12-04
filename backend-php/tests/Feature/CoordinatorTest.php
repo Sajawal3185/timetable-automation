@@ -7,7 +7,9 @@ use App\Models\Event;
 use App\Models\Teacher;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
@@ -68,6 +70,24 @@ class CoordinatorTest extends TestCase
 
         $this->expectException(UniqueConstraintViolationException::class);
         User::factory()->coordinator()->create(['department_id' => $this->se->id]);
+    }
+
+    public function test_the_migration_rolls_back_and_forward_without_coordinators(): void
+    {
+        if (DB::getDriverName() !== 'sqlite') {
+            // MySQL commits on ALTER TABLE, which would leave this test's rows behind
+            $this->markTestSkipped('needs SQLite, whose schema changes roll back with the test');
+        }
+        $migration = require database_path('migrations/2026_12_03_000001_add_coordinator_role.php');
+        $this->coordinator->forceFill(['role' => 'teacher'])->save();   // down() needs no coordinators
+
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('users', 'lead_department_id'));
+        $migration->up();
+
+        User::factory()->hod()->create(['department_id' => $this->se->id]);
+        $this->expectException(UniqueConstraintViolationException::class);   // the index is back
+        User::factory()->hod()->create(['department_id' => $this->se->id]);
     }
 
     public function test_hod_and_coordinator_are_two_people(): void
