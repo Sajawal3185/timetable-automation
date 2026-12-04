@@ -65,7 +65,9 @@ final class TimetableLoader
             if (! in_array(mb_strtolower(trim($row->teacher)), self::EMPTY_NAMES, true)) {
                 $teacherKey = mb_strtolower($row->teacher);
                 if (! isset($teachers[$teacherKey])) {
-                    $teacher = self::firstByName(Teacher::query(), 'name', $row->teacher);
+                    // this department's first, then one with none, then another's: a
+                    // teacher may teach another department's sections (Teacher::bestMatch)
+                    $teacher = Teacher::bestMatch($row->teacher, $dept->id);
                     if ($teacher === null) {
                         $teacher = Teacher::create(['name' => $row->teacher, 'department_id' => $dept->id]);
                         $summary->teachersCreated++;

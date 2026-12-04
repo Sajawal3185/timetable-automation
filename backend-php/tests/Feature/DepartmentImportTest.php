@@ -8,6 +8,8 @@ use App\Models\Room;
 use App\Models\Section;
 use App\Models\Teacher;
 use App\Models\User;
+use App\Services\DepartmentImport;
+use App\Services\TimetableImport\SheetReader;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\TinyPdf;
@@ -194,6 +196,101 @@ class DepartmentImportTest extends TestCase
         $r = $this->send('teachers', $pdf, name: 'teachers.pdf')->assertOk();
         $this->assertSame([2, []], [$r->json('created'), $r->json('issues')]);
         $this->assertSame('sara.khan@numl.edu.pk', Teacher::where('name', 'Ms. Sara Khan')->value('email'));
+    }
+
+    // ------------------------------------------------------------ review of #137
+
+    public function test_a_blank_or_missing_dry_run_only_checks(): void
+    {
+        $this->asCoordinator();
+        foreach ([['dry_run' => ''], ['dry_run' => '  ']] as $fields) {
+            $this->send('sections', "Section\nBSSE-5A\n", $fields)->assertOk()->assertJsonPath('dry_run', true);
+        }
+        $this->post("/api/departments/{$this->se->id}/import/sections",
+            ['file' => UploadedFile::fake()->createWithContent('list.csv', "Section\nBSSE-5A\n")], ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('dry_run', true);
+        $this->assertSame(0, Section::count());
+    }
+
+    public function test_an_unreadable_file_gets_a_plain_message(): void
+    {
+        $this->asCoordinator();
+        $this->send('rooms', 'not a workbook', name: 'x.xlsx')->assertStatus(400)
+            ->assertExactJson(['detail' => SheetReader::UNREADABLE]);   // the library's text (paths) is only logged
+    }
+
+    public function test_a_teacher_name_prefers_this_departments_record(): void
+    {
+        Teacher::factory()->create(['name' => 'Ahmed Khan', 'department_id' => $this->cs->id]);   // older, another department
+        $ours = Teacher::factory()->create(['name' => 'Ahmed Khan', 'department_id' => $this->se->id]);
+        Teacher::factory()->create(['name' => 'Sara Khan', 'department_id' => $this->cs->id]);
+        $loose = Teacher::factory()->create(['name' => 'Sara Khan', 'department_id' => null]);   // no department: ours to take
+        $this->asCoordinator();
+
+        $r = $this->send('teachers', "Name,Email\nahmed khan,ahmed.khan@numl.edu.pk\nSara Khan,\n")->assertOk();
+        $this->assertSame([[], 0, 2], [$r->json('issues'), $r->json('created'), $r->json('updated') + $r->json('unchanged')]);
+        $this->assertSame('ahmed.khan@numl.edu.pk', $ours->fresh()->email);
+        $this->assertSame($this->se->id, $loose->fresh()->department_id);
+    }
+
+    public function test_linking_by_email_needs_the_same_department(): void
+    {
+        $csTeacher = User::factory()->teacher()->create(['email' => 'ali@numl.edu.pk', 'department_id' => $this->cs->id]);
+        $student = User::factory()->role('student')->create(['email' => 'hina@numl.edu.pk']);
+        $this->asCoordinator();
+
+        $r = $this->send('teachers', "Name,Email\nDr. Ali,ali@numl.edu.pk\nHina,hina@numl.edu.pk\n")->assertOk();
+        $this->assertSame(0, $r->json('linked'));   // another department's account, and a student: by hand only
+        $this->assertSame(0, Teacher::whereIn('user_id', [$csTeacher->id, $student->id])->count());
+    }
+
+    public function test_room_and_course_types_are_whole_words(): void
+    {
+        $this->asCoordinator();
+        $r = $this->send('rooms', "Room,Type\nA,Computer Lab 2\nB,Lecture Hall\nC,Seminar Room\nD,Auditorium\nE,Available\n")->assertOk();
+
+        $this->assertSame(['type should be lab or lecture'], array_column($r->json('issues'), 'message'));   // "Available" only
+        $this->assertSame(['A' => 'lab', 'B' => 'lecture', 'C' => 'lecture', 'D' => 'lecture'],
+            Room::orderBy('name')->pluck('room_type', 'name')->all());
+    }
+
+    public function test_the_header_is_the_row_that_names_the_most_columns(): void
+    {
+        $this->asCoordinator();
+        // "Faculty" alone would pass for a header (it is a name for the name column)
+        $r = $this->send('teachers', "Faculty\nName,Email\nDr. Ahmed Raza,ahmed.raza@numl.edu.pk\n")->assertOk();
+
+        $this->assertSame([1, []], [$r->json('created'), $r->json('issues')]);
+        $this->assertSame('ahmed.raza@numl.edu.pk', Teacher::where('name', 'Dr. Ahmed Raza')->value('email'));
+    }
+
+    public function test_an_admin_is_told_before_saving_that_a_shared_room_changes_hands(): void
+    {
+        Room::factory()->create(['name' => 'LT-1', 'department_id' => null]);
+        $this->asRole('admin');
+
+        $this->send('rooms', "Room,Capacity\nLT-1,160\nR-9,40\n", ['dry_run' => 'true'])->assertOk()
+            ->assertJsonPath('notes', ['LT-1 is a shared room now: saving gives it to SE, and other departments can no longer book it.']);
+        $this->assertNull(Room::where('name', 'LT-1')->value('department_id'));   // a check changes nothing
+    }
+
+    public function test_a_file_has_at_most_max_rows(): void
+    {
+        $this->asCoordinator();
+        $csv = "Section\n".implode("\n", array_map(fn ($i) => "S-$i", range(1, DepartmentImport::MAX_ROWS + 1)))."\n";
+
+        $this->send('sections', $csv)->assertStatus(422)->assertJsonPath('detail',
+            'The file has '.(DepartmentImport::MAX_ROWS + 1).' rows; a department list takes at most '.DepartmentImport::MAX_ROWS.'. Is it the right file?');
+        $this->assertSame(0, Section::count());
+    }
+
+    public function test_a_section_without_a_department_may_use_shared_rooms_only(): void
+    {
+        Room::factory()->create(['name' => 'Shared', 'department_id' => null]);
+        Room::factory()->create(['name' => 'SE-1', 'department_id' => $this->se->id]);
+
+        $this->assertSame(['Shared'], Room::usableBy(null)->pluck('name')->all());   // used to be a TypeError
+        $this->assertSame(['SE-1', 'Shared'], Room::usableBy($this->se->id)->orderBy('name')->pluck('name')->all());
     }
 
     // ------------------------------------------------------------ rooms and makeups

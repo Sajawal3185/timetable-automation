@@ -19,6 +19,9 @@ final class SheetReader
 {
     public const EXTENSIONS = ['xlsx', 'xlsm', 'xls', 'csv', 'pdf'];
 
+    /** The 400 for a file no reader could open (the reason is logged, not shown). */
+    public const UNREADABLE = 'Could not read the file. Save it again as .xlsx, .csv or a PDF with real text (not a scan, no password) and try again.';
+
     /**
      * @param  string  $path  the file on disk (an upload's temp file)
      * @param  string  $originalName  the name it was uploaded with: gives the type, and the CSV's sheet name

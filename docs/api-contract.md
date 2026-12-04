@@ -108,7 +108,7 @@ Notification object: `{id, type (schedule_changed/swap_requested/swap_approved/s
 | GET | `/api/rooms/{id}` | any user | 404 if missing |
 | POST | `/api/rooms` | hod, coordinator, admin | body `{name, capacity, building?, room_type? (lecture/lab), department_id?}`. Left out, `department_id` is the HOD's or coordinator's own department, and shared (`null`) for an admin. `400` unknown department, `403` "You can only manage your own department's rooms" (another department, or shared), `409` if name exists |
 | PUT | `/api/rooms/{id}` | hod, coordinator, admin | any subset of the body above. A HOD or coordinator only for their own department's rooms (`403` otherwise, shared rooms included) |
-| POST | `/api/departments/{id}/import/{kind}` | hod, coordinator (of that department), admin | *(PHP backend only)* A department's list from a file; `kind` is `teachers`, `courses`, `sections` or `rooms`. Multipart form: `file` (.xlsx/.xls/.csv/.pdf, max 10 MB), `dry_run` (default `true`: only the report). See below. `403` another department, `404` unknown department or kind |
+| POST | `/api/departments/{id}/import/{kind}` | hod, coordinator (of that department), admin | *(PHP backend only)* A department's list from a file; `kind` is `teachers`, `courses`, `sections` or `rooms`. Multipart form: `file` (.xlsx/.xls/.csv/.pdf, max 10 MB), `dry_run` (missing or blank means `true`: only the report; saving needs `false`). See below. `400` a file that can't be read (our readers say why, e.g. a scanned PDF; other errors get one plain message, the details are only logged), `403` another department, `404` unknown department or kind, `422` more than 2000 rows, `429` more than 60 imports an hour per account (shared with the timetable import; a check and a save count as two) |
 | GET | `/api/departments` | any user | `[{id, name, code}]` |
 | GET | `/api/courses` | any user | query: `department_id`, `search`, `skip`, `limit` |
 | GET | `/api/sections` | any user | query: `department_id`. Returns `[{id, name, department_id, student_count}]` by name. Lets the frontend offer "pick a section" and show section names *(PHP backend only)* |
@@ -116,16 +116,16 @@ Notification object: `{id, type (schedule_changed/swap_requested/swap_approved/s
 
 Room object: `{id, name, capacity, building, room_type, department_id}`. `capacity` is `null` when unknown (rooms created by a timetable import); the makeup solver never uses such a room. Course object: `{id, code, title, credit_hours, department_id}`. A room's `department_id` is the department the room belongs to, or `null` for a **shared** room (only admins change shared rooms; every department may use them). A room created by a timetable import belongs to the importing department; an admin makes it shared if others use it too.
 
-**Department lists from a file.** The first row (near the top) with the needed column names is the header; columns may be in any order, others are ignored, and a later sheet or PDF page without a header uses the previous one. Recognised headers (any case):
+**Department lists from a file.** Of the first 10 rows, the one with the needed column names that names the most columns is the header (so a title row like "Faculty" is not taken for it); columns may be in any order, others are ignored, and a later sheet or PDF page without a header uses the previous one. Recognised headers (any case):
 
 | `kind` | Columns (needed in **bold**) | Matched by |
 | --- | --- | --- |
-| `teachers` | **name** (teacher, instructor, faculty), email | name, in any department (a teacher on another department's list is refused). `email` must be `name@numl.edu.pk`; it links the record to that teacher's account now if they have signed up, or when they do |
+| `teachers` | **name** (teacher, instructor, faculty), email | name, ignoring case: this department's record first, then one with no department (it joins this one); only a name that is on another department's list alone is refused. The timetable import matches teachers the same way, but does use another department's record (they teach its sections). `email` must be `name@numl.edu.pk`; it links the record to that teacher's account now if they have signed up, or when they do, if the account is a teacher, HOD or coordinator with no record yet and of the same department (signup links by the same rules; anything else a coordinator or admin links by hand) |
 | `courses` | **code** (course code), **title** (course title, course name), credit hours (credits, cr), lab (yes/no) | code, in this department |
 | `sections` | **section** (name, class), semester, students (student count, strength) | name, in this department |
-| `rooms` | **room** (name, room no), capacity (seats), type (lecture/lab), building | name. Another department's room is refused; a shared room only an admin's upload gives to the department |
+| `rooms` | **room** (name, room no), capacity (seats), type (lecture/lab), building | name. Another department's room is refused; a shared room only an admin's upload gives to the department, and the report's `notes` says so for each one before anything is saved |
 
-A row adds what is missing and updates what is there; an **empty cell never clears** a value. Rows with a problem are skipped and listed; the rest are saved together. Answer: `{kind, department_id, department_code, dry_run, sheets_read, sheets_skipped, rows_read, created, updated, unchanged, linked, issues: [{sheet, row, message, level}], preview: [first 25 rows as read]}`. A dry run gives exactly the counts saving would.
+A row adds what is missing and updates what is there; an **empty cell never clears** a value. Rows with a problem are skipped and listed; the rest are saved together. Answer: `{kind, department_id, department_code, dry_run, sheets_read, sheets_skipped, rows_read, created, updated, unchanged, linked, issues: [{sheet, row, message, level}], notes: [text], preview: [first 25 rows as read]}`. `notes` are things to know before saving that skipped nothing (a shared room changing hands). A dry run gives exactly the counts saving would. Types are read by whole words: "Computer Lab 2" is a lab; "Lecture Hall", "Seminar Room" and "Auditorium" are lecture rooms; "Available" is not understood (an issue).
 
 ### Admin: the users screen *(PHP backend only)*
 
@@ -139,7 +139,7 @@ A row adds what is missing and updates what is there; an **empty cell never clea
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/timetable` | any user | query: `section_id`, `teacher_id`, `room_id`, `course_id`, `department_id`, `day`, `skip`, `limit` |
-| POST | `/api/timetable/import` | hod, coordinator (own department), admin | multipart form: `department_code` (SE/AI/CS/IT; `403` "You can only upload your own department's timetable"), `dry_run` (default `true`), `file` (.xlsx/.csv, max 10 MB; the PHP backend also takes .xls and .pdf) |
+| POST | `/api/timetable/import` | hod, coordinator (own department), admin | multipart form: `department_code` (SE/AI/CS/IT; `403` "You can only upload your own department's timetable"), `dry_run` (missing or blank means `true`), `429` as for the department lists, `file` (.xlsx/.csv, max 10 MB; the PHP backend also takes .xls and .pdf) |
 
 Entry object: `{id, section_id, course_id, teacher_id, room_id, day_of_week, start_time, end_time}`.
 

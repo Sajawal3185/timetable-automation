@@ -2,14 +2,16 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\UnreadableFile;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Services\DepartmentImport;
 use App\Services\TimetableImport\SheetReader;
+use App\Support\DryRun;
 use App\Support\Roles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -31,10 +33,7 @@ class DepartmentDataController extends Controller
             'dry_run' => ['sometimes', 'nullable'],
             'file' => ['required', 'file'],
         ]);
-        $dryRun = filter_var($request->input('dry_run', true), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        if ($dryRun === null) {
-            throw ValidationException::withMessages(['dry_run' => 'Input should be a valid boolean']);
-        }
+        $dryRun = DryRun::from($request);   // missing or blank: true
 
         $department = Department::find($departmentId) ?? abort(404, 'Department not found');
         if (! Roles::managesDepartment($request->user(), $department->id)) {
@@ -55,8 +54,12 @@ class DepartmentDataController extends Controller
 
         try {
             $sheets = SheetReader::read($file->getRealPath(), $originalName);
-        } catch (Throwable $e) {   // a corrupt workbook, an encrypted or scanned PDF, ...
-            abort(400, 'Could not read the file: '.$e->getMessage());
+        } catch (UnreadableFile $e) {   // our own reader's message, written for the uploader
+            abort(400, $e->getMessage());
+        } catch (Throwable $e) {   // a corrupt workbook, an encrypted PDF, ...
+            // The library's own message can hold server paths: it goes to the log only.
+            Log::warning('Import: file not readable', ['file' => $originalName, 'error' => $e->getMessage()]);
+            abort(400, SheetReader::UNREADABLE);
         }
 
         return response()->json(DepartmentImport::run($kind, $department, $sheets, $request->user(), $dryRun));

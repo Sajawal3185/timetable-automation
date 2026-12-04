@@ -25,15 +25,21 @@ use Throwable;
  * saved, all in one transaction. A dry run does the same and rolls it back, so
  * its counts are exactly what saving would do.
  *
- *   teachers  name, email?        matched by name (any department, like the
- *                                 timetable import). The email (name@numl.edu.pk)
- *                                 links the record to that teacher's account, now
- *                                 if they have one, or when they sign up.
+ *   teachers  name, email?        matched by name (Teacher::bestMatch: this
+ *                                 department's first, then one with none; only
+ *                                 another department's is refused). The email
+ *                                 (name@numl.edu.pk) links the record to that
+ *                                 teacher's account, now if they have one, or when
+ *                                 they sign up (Teacher::linkByEmail, same rules).
  *   courses   code, title, credit_hours?, lab?        matched by code in the department
  *   sections  name, semester?, student_count?         matched by name in the department
  *   rooms     name, capacity?, type?, building?       matched by name. A room of
  *                                 another department is refused; a shared room
- *                                 only an admin can give to a department.
+ *                                 only an admin can give to a department, and the
+ *                                 report's `notes` says so for each (shown in the
+ *                                 check, before anything is saved).
+ *
+ * At most MAX_ROWS data rows per file (422 above that).
  */
 final class DepartmentImport
 {
@@ -71,6 +77,9 @@ final class DepartmentImport
 
     private const PREVIEW_ROWS = 25;
 
+    /** A department's list is a few hundred rows; more is the wrong file. */
+    public const MAX_ROWS = 2000;
+
     /** The header is looked for in this many rows at the top of a sheet. */
     private const HEADER_SEARCH_ROWS = 10;
 
@@ -78,10 +87,18 @@ final class DepartmentImport
 
     private const NO = ['no', 'n', 'false', '0', 'lecture', 'theory', 'class', 'classroom'];
 
+    /** Words that make a type a lab, or a lecture room ("Computer Lab 2", "Lecture Hall"). */
+    private const LAB_WORD = '/\b(lab|labs|laboratory|practical)\b/u';
+
+    private const LECTURE_WORD = '/\b(lecture|theory|class|classroom|hall|seminar|auditorium|room)\b/u';
+
     /** @var list<ImportIssue> */
     private array $issues = [];
 
     private array $counts = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'linked' => 0];
+
+    /** @var list<string> things the person should know before saving; nothing was skipped for them */
+    private array $notes = [];
 
     private function __construct(private string $kind, private Department $dept, private User $actor) {}
 
@@ -93,6 +110,9 @@ final class DepartmentImport
     {
         $import = new self($kind, $dept, $actor);
         [$rows, $read, $skipped] = $import->rows($sheets);
+        if (count($rows) > self::MAX_ROWS) {
+            abort(422, 'The file has '.count($rows).' rows; a department list takes at most '.self::MAX_ROWS.'. Is it the right file?');
+        }
 
         DB::beginTransaction();
         try {
@@ -123,6 +143,7 @@ final class DepartmentImport
             'rows_read' => count($rows),
             ...$import->counts,
             'issues' => array_map(fn (ImportIssue $i) => $i->toArray(), $import->issues),
+            'notes' => $import->notes,
             'preview' => array_map(fn ($r) => $r[2], array_slice($rows, 0, self::PREVIEW_ROWS)),
         ];
     }
@@ -173,9 +194,14 @@ final class DepartmentImport
         return [$rows, $read, $skipped];
     }
 
-    /** [column => index, the header's row index], or [null, null]. */
+    /**
+     * [column => index, the header's row index], or [null, null]. Of the rows near
+     * the top that have the needed columns, the one that names the most columns:
+     * a title row like "Faculty" can name one column, the real header names more.
+     */
     private function findHeader(array $cells): array
     {
+        $best = [null, null];
         foreach (array_slice($cells, 0, self::HEADER_SEARCH_ROWS) as $r => $row) {
             $map = [];
             foreach ($row as $c => $text) {
@@ -187,12 +213,13 @@ final class DepartmentImport
                     }
                 }
             }
-            if (array_diff(self::REQUIRED[$this->kind], array_keys($map)) === []) {
-                return [$map, $r];
+            if (array_diff(self::REQUIRED[$this->kind], array_keys($map)) === []
+                && ($best[0] === null || count($map) > count($best[0]))) {
+                $best = [$map, $r];
             }
         }
 
-        return [null, null];
+        return $best;
     }
 
     private function wideEnough(array $cells, array $header): bool
@@ -217,7 +244,7 @@ final class DepartmentImport
             return;
         }
 
-        $teacher = Teacher::whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->orderBy('id')->lockForUpdate()->first();
+        $teacher = Teacher::bestMatch($name, $this->dept->id, lock: true);
         if ($teacher !== null && $teacher->department_id !== null && (int) $teacher->department_id !== $this->dept->id) {
             $this->issue($sheet, $rowNo, "$name is on ".$this->code($teacher->department_id)."'s list; ask an admin to move them");
 
@@ -239,11 +266,10 @@ final class DepartmentImport
         }
         $this->save($teacher);
 
-        // Link the account with that email, if there is one and nothing links it yet.
+        // Link the account with that email, if there is one (the same rules as signup).
         if ($teacher->email !== null && $teacher->user_id === null) {
             $user = User::where('email', $teacher->email)->first();
-            if ($user !== null && in_array($user->role, Roles::DEPARTMENT_STAFF, true) && ! $user->teacher()->exists()) {
-                $teacher->update(['user_id' => $user->id]);
+            if ($user !== null && Teacher::linkByEmail($user, $teacher)) {
                 $this->counts['linked']++;
             }
         }
@@ -330,8 +356,11 @@ final class DepartmentImport
             return;
         }
 
+        if ($room !== null && $room->department_id === null) {   // an admin's upload
+            $this->notes[] = "$name is a shared room now: saving gives it to {$this->dept->code}, and other departments can no longer book it.";
+        }
         $room ??= new Room(['name' => $name]);
-        $room->department_id = $this->dept->id;   // an admin's upload gives shared rooms to this department
+        $room->department_id = $this->dept->id;
         if ($capacity !== null) {
             $room->capacity = $capacity;
         }
@@ -387,18 +416,22 @@ final class DepartmentImport
         return $n >= $min && $n <= $max ? $n : false;
     }
 
-    /** '' -> null (not given), yes/lab/... -> YES, no/lecture/... -> NO, anything else -> BAD. */
+    /**
+     * '' -> null (not given), yes / "Computer Lab" -> yes, no / "Lecture Hall" /
+     * "Seminar Room" -> no, anything else -> bad. Whole words only, so
+     * "Available" is not a lab (review of #137).
+     */
     private function yesNo(string $text): ?string
     {
         $t = mb_strtolower(trim($text));
         if ($t === '') {
             return null;
         }
-        if (in_array($t, self::YES, true) || str_contains($t, 'lab')) {
+        if (in_array($t, self::YES, true) || preg_match(self::LAB_WORD, $t)) {
             return 'yes';
         }
 
-        return in_array($t, self::NO, true) ? 'no' : 'bad';
+        return in_array($t, self::NO, true) || preg_match(self::LECTURE_WORD, $t) ? 'no' : 'bad';
     }
 
     private function code(int|string $departmentId): string

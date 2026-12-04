@@ -85,6 +85,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perHour(UploadReview::hourlyLimit($user))->by('uploads:'.($user?->id ?? ClientIp::of($request)));
         });
 
+        // Imports (the timetable and the department lists): reading a big PDF or
+        // workbook is the heaviest thing the server does. Per account; a check and a
+        // save are two requests, so 60 an hour is 30 uploads (review of #137).
+        RateLimiter::for('imports', fn (Request $request) => Limit::perHour(60)
+            ->by('imports:'.($request->user()?->id ?? ClientIp::of($request))));
+
         // Signup, verify, resend, forgot and reset: per address, on top of EmailCodes'
         // per-email limits (one code a minute, 5 wrong tries an hour). Generous, since
         // a whole campus can share one address; it stops one machine hammering them.
