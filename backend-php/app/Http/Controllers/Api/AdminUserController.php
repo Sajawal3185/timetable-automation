@@ -136,11 +136,12 @@ class AdminUserController extends Controller
             // first, in another request, still works. It keeps admin passwords out of
             // this screen, and every step is in the log (role changed, password set).
             if (array_key_exists('password', $data)) {
-                if ($user->email !== null) {
-                    abort(400, 'This account has an email: its owner uses Forgot password');
-                }
+                // The admin check first: an admin with an email gets the admin message.
                 if ($oldRole === Roles::ADMIN || $user->role === Roles::ADMIN) {
                     abort(400, "An admin's password can't be set here");
+                }
+                if ($user->email !== null) {
+                    abort(400, 'This account has an email: its owner uses Forgot password');
                 }
                 $user->password_hash = Security::hashPassword($data['password']);
                 $user->token_version = (int) $user->token_version + 1;
