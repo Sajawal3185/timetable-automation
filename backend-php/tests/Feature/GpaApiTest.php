@@ -94,6 +94,19 @@ class GpaApiTest extends TestCase
         $this->assertNull($post(['terms' => [$this->term('T1', [3, 'W'])]])->json('cgpa'));
     }
 
+    public function test_old_scale_grades_are_refused_by_the_api(): void   // review of #145
+    {
+        $allowed = "Allowed: ['A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F', 'W', 'I', 'P', 'NC', 'AUD']";
+        foreach (['A-', 'b-', 'C-'] as $grade) {
+            $calc = $this->as(self::A)->postJson('/api/gpa/calculate', ['terms' => [$this->term('T1', [3, $grade])]])->assertStatus(422);
+            $this->assertStringContainsString("Unknown grade: '$grade'. $allowed", json_encode($calc->json(), JSON_UNESCAPED_SLASHES));
+            $saved = $this->record(self::A, 'Fall 2025', 'CS101', 3, $grade)->assertStatus(422);
+            $this->assertStringContainsString("Unknown grade: '$grade'. $allowed", json_encode($saved->json(), JSON_UNESCAPED_SLASHES));
+        }
+        // A+ counts 4.00, the same as A
+        $this->assertEquals(4.0, $this->as(self::A)->postJson('/api/gpa/calculate', ['terms' => [$this->term('T1', [3, 'A+'])]])->json('cgpa'));
+    }
+
     public function test_grade_scale_endpoint(): void
     {
         $body = $this->as(self::A)->getJson('/api/gpa/grade-scale')->assertOk()->json();

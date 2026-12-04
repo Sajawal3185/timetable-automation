@@ -33,7 +33,7 @@ class GpaCalculatorTest extends TestCase
                 G::gradeToPoints($g);
                 $this->fail("$g was accepted");
             } catch (InvalidArgumentException $e) {
-                $this->assertStringContainsString("Allowed: ['A', 'A+', 'B', 'B+', 'C', 'C+', 'D', 'D+', 'F', 'AUD', 'I', 'NC', 'P', 'W']", $e->getMessage());
+                $this->assertStringContainsString("Allowed: ['A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F', 'W', 'I', 'P', 'NC', 'AUD']", $e->getMessage());
             }
         }
     }
