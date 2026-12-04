@@ -120,6 +120,9 @@ The Archive's software page reads its list from the database: `demo:seed` adds t
 60 starting tools, and a database without demo data gets them with
 `php artisan software:defaults` (once; it only adds tools whose name is missing,
 so it never undoes an admin's edits). After that, admins keep the list.
+**Don't run either command on production once admins have started removing
+tools:** each brings back every starting tool whose name is missing, including
+the ones an admin deleted on purpose. (`demo:seed` is for staging and demos only.)
 
 Close that terminal afterwards, so the next command doesn't hit staging by accident.
 

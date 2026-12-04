@@ -39,4 +39,24 @@ class SoftwareDefaultsTest extends TestCase
         $this->assertSame(['added' => 1, 'existing' => 59], SoftwareDefaults::import());
         $this->assertSame(['added' => 0, 'existing' => 60], SoftwareDefaults::import());
     }
+
+    public function test_a_broken_file_saves_nothing(): void   // review of #144
+    {
+        $file = tempnam(sys_get_temp_dir(), 'sw');
+        $good = ['name' => 'Good', 'category' => 'IDE', 'description' => null, 'download_url' => 'https://example.org',
+            'instructions' => null, 'courses' => 'A,B', 'platforms' => null];
+        file_put_contents($file, json_encode([$good, ['name' => 'Broken', 'category' => 'IDE']]));
+        try {
+            SoftwareDefaults::import($file);
+            $this->fail('a tool with missing fields must stop the import');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('tool 2: needs description, download_url', $e->getMessage());
+        }
+        $this->assertSame(0, SoftwareResource::count());   // not even the good first one
+
+        file_put_contents($file, json_encode([$good, [...$good, 'name' => 'good ']]));   // the same tool twice
+        $this->assertSame(['added' => 1, 'existing' => 1], SoftwareDefaults::import($file));
+        $this->assertSame('A, B', SoftwareResource::sole()->courses);   // tidied like the API
+        unlink($file);
+    }
 }
