@@ -25,6 +25,10 @@
     msg.className = isError ? "msg error" : "msg";
   }
 
+  /* `me` is the login answer's `user` here and /api/auth/me's answer in
+     tt-layout.js. Both are the backend's UserResource (same fields: role,
+     section_id, teacher_id ...), so studentToArchive gets the same profile
+     either way. Keep them the same if either endpoint changes. */
   function goToStart(me) {
     if (me.role === "student") {   // their week is the Archive's My Timetable
       window.TTApi.studentToArchive(me);
@@ -76,9 +80,12 @@
     show("Logging in…", false);
     try {
       // redirectOn401:false - a wrong password is a 401 and must show a message here.
+      // 60 s, not the usual 20: the free Render service sleeps after 15 idle
+      // minutes, and the first request then takes about a minute to answer.
       const data = await window.TTApi.request("POST", "/api/auth/login", {
         body: { identifier, password },
-        redirectOn401: false
+        redirectOn401: false,
+        timeoutMs: 60000
       });
       window.TTApi.setToken(data.token);   // the token only, never the user object
       goToStart(data.user);
