@@ -27,10 +27,15 @@ class Room extends Model
         ];
     }
 
-    /** Room::usableBy($departmentId): that department's rooms plus the shared ones. */
-    public function scopeUsableBy(Builder $query, int|string $departmentId): void
+    /**
+     * Room::usableBy($departmentId): that department's rooms plus the shared ones.
+     * No department (an old section without one): the shared rooms only, as
+     * isUsableBy() says (review of #137; it threw a TypeError before).
+     */
+    public function scopeUsableBy(Builder $query, int|string|null $departmentId): void
     {
-        $query->where(fn (Builder $w) => $w->where('department_id', $departmentId)->orWhereNull('department_id'));
+        $query->where(fn (Builder $w) => $w->whereNull('department_id')
+            ->when($departmentId !== null, fn (Builder $d) => $d->orWhere('department_id', $departmentId)));
     }
 
     /** May a class of this department use this room? */

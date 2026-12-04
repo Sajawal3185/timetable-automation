@@ -186,6 +186,13 @@ refuses a password for an admin or for any account with an email.
   `grade_records` (Aiven → the database → Backups, or
   `mysqldump ... timetable_php grade_records`): its migration moves old A-, B-
   and C- grades to B+, C+ and D+ and can't be undone.
+- File size limits, from the outside in: Cloudflare takes requests up to 100 MB
+  (free plan); Apache's default `LimitRequestBody` is 1 GB; PHP takes
+  `upload_max_filesize=25M` and `post_max_size=26M` (the `Dockerfile`); then each
+  endpoint has its own, smaller one (imports 10 MB, exam papers and lecture
+  slides as in the contract). Raise the `Dockerfile` values first if an endpoint
+  ever needs more than 25 MB. A file over PHP's limit never reaches Laravel, so
+  the answer is a plain 413 or an empty-file 400 instead of the endpoint's message.
 
 ## Uploads: Supabase Storage
 

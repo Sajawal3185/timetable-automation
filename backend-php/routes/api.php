@@ -64,7 +64,7 @@ Route::prefix('auth')->controller(AuthController::class)->group(function () {
 // The department's HOD or coordinator, or an admin (checked in the controller).
 Route::post('/departments/{departmentId}/import/{kind}', [DepartmentDataController::class, 'import'])
     ->whereNumber('departmentId')->whereIn('kind', DepartmentImport::KINDS)
-    ->middleware('role:'.Roles::list(Roles::ADMINS));
+    ->middleware(['role:'.Roles::list(Roles::ADMINS), 'throttle:imports']);
 
 // --- events (routers/events.py) -----------------------------------------------
 Route::prefix('events')->controller(EventController::class)->group(function () {
@@ -170,4 +170,4 @@ Route::prefix('swap-requests')->controller(SwapController::class)->group(functio
 
 // --- timetable (routers/timetable.py) ----------------------------------------
 Route::get('/timetable', [TimetableController::class, 'index'])->middleware('jwt');
-Route::post('/timetable/import', [TimetableController::class, 'import'])->middleware('role:'.Roles::list(Roles::ADMINS));
+Route::post('/timetable/import', [TimetableController::class, 'import'])->middleware(['role:'.Roles::list(Roles::ADMINS), 'throttle:imports']);

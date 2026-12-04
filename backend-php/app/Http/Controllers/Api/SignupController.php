@@ -161,10 +161,9 @@ class SignupController extends Controller
                     'department_id' => $pending->department_id, 'section_id' => $pending->section_id,
                     'roll_number' => $pending->roll_number, 'sys_id' => $pending->sys_id, 'is_active' => true,
                 ])->save();
-                // A coordinator's teachers list may have this email already: link that record.
-                if ($user->role === Roles::TEACHER) {
-                    Teacher::where('email', $user->email)->whereNull('user_id')->update(['user_id' => $user->id]);
-                }
+                // A coordinator's teachers list may have this email already: link that
+                // record (the department lists' rules: same department, nothing linked yet).
+                Teacher::linkByEmail($user);
                 $pending->delete();
                 EmailCodes::consume($code);   // single use; 400 and a rollback if a resend replaced it
 
