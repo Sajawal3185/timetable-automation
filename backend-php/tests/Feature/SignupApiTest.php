@@ -466,6 +466,28 @@ class SignupApiTest extends TestCase
         $migration->up();   // stops before touching the table
     }
 
+    public function test_the_roll_number_migration_clears_blank_roll_numbers_first(): void
+    {
+        if (DB::getDriverName() !== 'sqlite') {
+            // MySQL commits on ALTER TABLE, which would leave these rows behind for the next tests
+            $this->markTestSkipped('needs SQLite, whose schema changes roll back with the test');
+        }
+        $migration = require database_path('migrations/2026_11_30_000002_unique_users_roll_number.php');
+        $migration->down();   // older data, from before the index
+
+        $a = User::factory()->role('student')->create(['roll_number' => '']);
+        $b = User::factory()->role('student')->create(['roll_number' => '  ']);
+        $c = User::factory()->role('student')->create(['roll_number' => 'se-1111111']);
+
+        $migration->up();   // two blank ones are not a duplicate: no exception
+
+        $this->assertNull($a->fresh()->roll_number);
+        $this->assertNull($b->fresh()->roll_number);
+        $this->assertSame('se-1111111', $c->fresh()->roll_number);
+        $this->expectException(UniqueConstraintViolationException::class);   // and the index is back
+        User::factory()->role('student')->create(['roll_number' => 'se-1111111']);
+    }
+
     public function test_the_database_allows_one_account_per_roll_number(): void
     {
         // what stops two verifies that both passed the check a moment apart

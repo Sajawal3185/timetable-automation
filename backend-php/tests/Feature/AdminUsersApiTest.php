@@ -292,6 +292,10 @@ class AdminUsersApiTest extends TestCase
             $this->putJson("/api/admin/users/{$admin->id}", ['password' => 'new-password-1'])->assertStatus(400)
                 ->assertExactJson(['detail' => "An admin's password can't be set here"]);
         }
+        // an admin with an email gets the admin message, not the email one (the contract's wording)
+        $adminWithEmail = User::factory()->role('admin')->create(['email' => 'someone@example.com']);
+        $this->putJson("/api/admin/users/{$adminWithEmail->id}", ['password' => 'new-password-1'])->assertStatus(400)
+            ->assertExactJson(['detail' => "An admin's password can't be set here"]);
         // demoting in the same request doesn't get past it: the role BEFORE the request counts
         $this->putJson("/api/admin/users/{$otherAdmin->id}", ['role' => 'teacher', 'password' => 'new-password-1'])
             ->assertStatus(400)->assertExactJson(['detail' => "An admin's password can't be set here"]);

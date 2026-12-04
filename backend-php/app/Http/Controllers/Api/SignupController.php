@@ -165,9 +165,14 @@ class SignupController extends Controller
 
                 return $user->fresh();
             });
-        } catch (UniqueConstraintViolationException) {
+        } catch (QueryException $e) {
             // Another verify won the race; the unique indexes on email, identifier
-            // and roll_number turned this one away. Say which.
+            // and roll_number turned this one away. Say which. Two verifies mostly just
+            // wait on those indexes, but MySQL may still pick one as a deadlock victim
+            // (as in signup and resend): that is the same race, not a server error.
+            if (! $e instanceof UniqueConstraintViolationException && ! $this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
             abort(409, $pending->roll_number !== null && $this->rollTaken($pending->roll_number)
                 ? self::ROLL_TAKEN : self::ALREADY_REGISTERED);
         }
