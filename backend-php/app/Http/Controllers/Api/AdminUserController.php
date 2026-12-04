@@ -71,12 +71,15 @@ class AdminUserController extends Controller
             ->when(in_array($q['unlinked'] ?? null, ['true', '1'], true),
                 fn (Builder $b) => $b->whereIn('role', self::TEACHING_ROLES)->whereDoesntHave('teacher'))
             ->when($search !== '', function (Builder $b) use ($search) {
+                // Every column lowercased here, not trusted to be stored so (older rows,
+                // admin-made accounts). LOWER() folds ASCII on SQLite; MySQL's utf8mb4
+                // collation already ignores case, Urdu and accented letters included.
                 $like = Text::likeContains(mb_strtolower($search));
                 $b->where(fn (Builder $w) => $w
                     ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
-                    ->orWhereRaw("identifier LIKE ? ESCAPE '!'", [$like])   // stored lowercase
-                    ->orWhereRaw("email LIKE ? ESCAPE '!'", [$like])
-                    ->orWhereRaw("roll_number LIKE ? ESCAPE '!'", [$like]));
+                    ->orWhereRaw("LOWER(identifier) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(roll_number) LIKE ? ESCAPE '!'", [$like]));
             });
 
         [$users, $total] = Paging::get($query, $request);

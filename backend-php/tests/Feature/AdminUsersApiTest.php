@@ -72,6 +72,27 @@ class AdminUsersApiTest extends TestCase
         $this->asRole('coordinator', ['department_id' => $this->se->id, 'name' => 'Coord']);
         $this->assertSame(['Dr. 100% Sure'], $names('search=sure'));
         $this->assertSame([], $names('search=hassan'));
+        $this->assertSame([], $names('search=hassan&role=student'));   // asking for students doesn't widen it
+    }
+
+    public function test_search_edge_cases(): void   // review of #143
+    {
+        User::factory()->teacher()->create(['name' => 'Wow! Teacher', 'identifier' => 'tr-1']);
+        User::factory()->teacher()->create(['name' => 'Wow Teacher', 'identifier' => 'tr-2']);
+        User::factory()->student()->create(['name' => 'Old Row', 'identifier' => 'OLD-ID', 'email' => 'Old.Row@Numls.edu.pk']);
+        $this->asUser($this->admin);
+        $names = fn (string $q) => array_column($this->getJson('/api/admin/users?'.$q)->assertOk()->json(), 'name');
+        $all = count($names(''));
+
+        $this->assertSame(['Wow! Teacher'], $names('search=!'));             // ! is a plain character too (the ESCAPE one)
+        $this->assertSame(['Wow! Teacher'], $names('search=w!'));
+        $this->assertCount($all, $names('search=%20%20%20'));                // spaces only: no search
+        $this->assertSame(['Old Row'], $names('search=old-id'));             // stored in capitals: still found
+        $this->assertSame(['Old Row'], $names('search=old.row@'));
+
+        // the total counts the matches, not the page
+        $this->getJson('/api/admin/users?search=teacher&limit=1')->assertOk()->assertHeader('X-Total-Count', '2')->assertJsonCount(1);
+        $this->getJson('/api/admin/users?search=teacher&skip=1&limit=1')->assertOk()->assertJsonPath('0.name', 'Wow! Teacher');
     }
 
     public function test_only_admins_use_the_users_screen(): void
