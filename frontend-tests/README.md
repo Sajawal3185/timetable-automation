@@ -7,7 +7,7 @@ from #86.)
 
 | Script | What it covers |
 |---|---|
-| `archive-auth.mjs` | The Archive's student login (teachers, HODs and admins turned away, token thrown away), the admin login (students and HODs turned away; no signup or forgot link), which login page a logged-out visitor gets, student-only signup (in the page and on the server), a taken roll number, wrong code, 5 wrong codes closing the form, forgot password, HOD 403 on the review queue, mock-mode notice |
+| `archive-auth.mjs` | The Archive's student login (NUML email only: a roll number or ID is refused in the page; teachers and admins turned away, token thrown away), the admin login (students and HODs turned away; no signup link, a forgot link for admins), which login page a logged-out visitor gets, student-only signup (in the page and on the server), a taken roll number, wrong code, 5 wrong codes closing the form, forgot password, HOD 403 on the review queue, mock-mode notice |
 
 ## Run them
 
