@@ -22,7 +22,7 @@ use Throwable;
 
 /**
  * Exam repository (backend/app/routers/exams.py):
- *   POST   /api/exam-papers                 upload (teacher / HOD / admin), multipart form
+ *   POST   /api/exam-papers                 upload (student or admin; staff get 403), multipart form
  *   GET    /api/exam-papers                 search + filter (course_id, term, exam_type, year, q), X-Total-Count
  *   GET    /api/exam-papers/{id}
  *   GET    /api/exam-papers/{id}/download   the file, always as an attachment
