@@ -100,6 +100,7 @@ built and demoed before the backend runs. It still behaves like the API:
 | teacher | `tr-100201` | `teacher123` | SE department, teacher #1 |
 | teacher | `tr-200401` | `teacher123` | CS department, teacher #4 |
 | hod | `hod-100301` | `hodpass123` | SE department, also teacher #2 |
+| coordinator | `crd-100302` | `coordpass1` | SE department, no teacher record (shows the "not linked" message) |
 | admin | `adm-100001` | `adminpass1` | |
 
 Try: as `tr-100201`, swap *Mon 08:30 SE-311* with *Mon 10:00 SE-312* (409:

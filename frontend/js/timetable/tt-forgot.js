@@ -110,12 +110,8 @@
       $("fpCode").focus();
       return;
     }
-    if (pw.length < C.MIN_PASSWORD || new TextEncoder().encode(pw).length > C.MAX_PASSWORD) {
-      T.show(msg, "Password must be " + C.MIN_PASSWORD + " to " + C.MAX_PASSWORD + " characters.", true);
-      $("fpPassword").focus();
-      return;
-    }
-    if (pw !== pw2) { T.show(msg, "The two passwords don't match.", true); $("fpPassword2").focus(); return; }
+    const pwProblem = T.passwordError(pw, pw2);
+    if (pwProblem) { T.show(msg, pwProblem, true); $("fpPassword").focus(); return; }
 
     const btn = $("fpResetBtn");
     btn.disabled = true;

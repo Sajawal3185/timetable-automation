@@ -5,6 +5,8 @@
 
    From #86's tt-auth.css. auth.css is shared with other pages, so it is
    not changed: everything here is scoped by the auth-steps body class.
+   The Timetable's css/tt-auth.css mirrors much of this file: a fix here
+   likely belongs there too.
    ========================================================= */
 
 /* Tall forms (signup) scroll instead of being cut off on short screens */
