@@ -61,7 +61,7 @@ class DepartmentImportTest extends TestCase
         $this->send('sections', $csv)->assertOk();
         $this->asRole('admin');
         $this->send('sections', $csv, dept: $this->cs)->assertOk();
-        $this->send('sections', $csv, dept: Department::make(['id' => 999]))->assertNotFound();
+        $this->send('sections', $csv, dept: (new Department)->forceFill(['id' => 999]))->assertNotFound();
         $this->post("/api/departments/{$this->se->id}/import/students", [], ['Accept' => 'application/json'])->assertNotFound();
     }
 

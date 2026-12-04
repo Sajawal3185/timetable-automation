@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Illuminate\Database\Eloquent\MassAssignmentException;
+use Illuminate\Database\Eloquent\Model;
 use Tests\TestCase;
 
 /**
@@ -17,24 +19,40 @@ class UserFillableTest extends TestCase
     {
         $user = new User;
 
-        foreach (['role', 'is_active', 'token_version', 'password_hash'] as $field) {
+        foreach (['role', 'is_active', 'token_version', 'password_hash', 'department_id', 'section_id', 'email_verified_at'] as $field) {
             $this->assertFalse($user->isFillable($field), "$field should not be fillable");
         }
-        foreach (['name', 'identifier', 'email', 'department_id', 'section_id'] as $field) {
+        foreach (['name', 'identifier', 'email', 'roll_number', 'sys_id'] as $field) {
             $this->assertTrue($user->isFillable($field), "$field should stay fillable");
         }
     }
 
-    public function test_mass_assignment_leaves_them_alone(): void
+    public function test_a_guarded_key_throws_outside_production(): void
+    {
+        $user = User::factory()->student()->create(['name' => 'Ali Hassan']);
+
+        $this->expectException(MassAssignmentException::class);
+        $user->update(['name' => 'Ali', 'role' => 'admin']);
+    }
+
+    public function test_mass_assignment_leaves_them_alone_in_production(): void
     {
         $user = User::factory()->student()->create(['name' => 'Ali Hassan']);
         $hash = $user->password_hash;
+        $dept = $user->department_id;
 
-        $user->update([
-            'name' => 'Ali Hassan Khan',
-            'role' => 'admin', 'is_active' => false, 'token_version' => 9, 'password_hash' => 'x',
-        ]);
+        Model::preventSilentlyDiscardingAttributes(false);   // as in production
+        try {
+            $user->update([
+                'name' => 'Ali Hassan Khan',
+                'role' => 'admin', 'is_active' => false, 'token_version' => 9, 'password_hash' => 'x',
+                'department_id' => 999, 'email_verified_at' => now(),
+            ]);
+        } finally {
+            Model::preventSilentlyDiscardingAttributes(true);
+        }
         $user->refresh();
+        $this->assertSame($dept, $user->department_id);
 
         $this->assertSame('Ali Hassan Khan', $user->name);   // a fillable field still changes
         $this->assertSame('student', $user->role);
@@ -47,11 +65,12 @@ class UserFillableTest extends TestCase
     {
         $user = User::factory()->student()->create();
 
-        $user->forceFill(['role' => 'teacher', 'is_active' => false, 'token_version' => 2])->save();
+        $user->forceFill(['role' => 'teacher', 'is_active' => false, 'token_version' => 2, 'password_hash' => 'new-hash'])->save();
         $user->refresh();
 
         $this->assertSame('teacher', $user->role);
         $this->assertFalse($user->is_active);
         $this->assertSame(2, $user->token_version);
+        $this->assertSame('new-hash', $user->password_hash);
     }
 }
