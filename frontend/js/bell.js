@@ -23,24 +23,44 @@
   "use strict";
 
   const POLL_MS = 15000;
+  const SLOW_POLL_MS = 60000;   // after FAILS_BEFORE_SLOW failures in a row
+  const FAILS_BEFORE_SLOW = 3;
   const LIST_LIMIT = 20;
 
-  /* A short label for each kind of notification, and where it leads. */
+  /* A short label for each kind of notification (backend Notification::TYPES),
+     and where it leads. A swap or makeup tells the section's students as well
+     as the teachers (backend Notifier), so all of them lead to My Timetable.
+     An upload's notification keeps only the row's id, not whether it was a
+     paper or a material, so uploadPage() reads that from the message. */
   const KINDS = {
-    swap_requested: { label: "Class swap requested" },
+    schedule_changed: { label: "Timetable changed", page: "timetable" },
+    swap_requested: { label: "Class swap requested", page: "timetable" },
     swap_approved: { label: "Class moved", page: "timetable" },
-    swap_rejected: { label: "Class swap rejected" },
+    swap_rejected: { label: "Class swap rejected", page: "timetable" },
     makeup_added: { label: "Makeup class", page: "timetable" },
-    upload_approved: { label: "Your upload is public", page: null },
-    upload_rejected: { label: "Your upload was not approved" },
+    upload_approved: { label: "Your upload is public", page: "upload" },
+    upload_rejected: { label: "Your upload was not approved", page: "upload" },
     upload_pending: { label: "Upload to review", page: "review" }
   };
+  const OTHER = { label: "Notification" };   // a type added to the backend later
+  const LINK_TEXT = { timetable: "Open My Timetable", review: "Open the review page",
+    papers: "Open Past Papers", lectures: "Open Lecture Slides" };
+
+  /* The backend writes "Your exam paper "..." was approved" or "Your lecture
+     material "..." ..." (UploadReview::decide). Anything else: no link. */
+  function uploadPage(message) {
+    if (/^Your exam paper\b/.test(message)) return "papers";
+    if (/^Your lecture material\b/.test(message)) return "lectures";
+    return null;
+  }
 
   let timer = null;
+  let failures = 0;
   let slot = null;
   let button = null;
   let badge = null;
   let panel = null;
+  let warn = null;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -67,6 +87,12 @@
       .numl-bell svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
       .numl-bell-badge{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:9px;
         background:#dc2626;color:#fff;font:700 11px/18px system-ui,sans-serif;text-align:center}
+      .numl-bell-warn{position:absolute;bottom:4px;right:4px;width:9px;height:9px;border-radius:50%;
+        background:#f59e0b;box-shadow:0 0 0 2px #fff}
+      .numl-bell-panel .numl-warn{margin:0 0 8px;color:#b45309;font-size:13px}
+      @media (max-width:480px){
+        .numl-bell-panel{position:fixed;left:8px;right:8px;width:auto;top:var(--numl-bell-top,64px)}
+      }
       .numl-bell-panel{position:absolute;top:calc(100% + 8px);right:0;z-index:1000;width:min(360px,92vw);max-height:440px;
         overflow:auto;padding:12px;text-align:left;color:#222;background:#fff;border:1px solid #ddd;border-radius:12px;
         box-shadow:0 6px 20px rgba(0,0,0,.15);font:400 14px system-ui,sans-serif}
@@ -107,20 +133,44 @@
     button.setAttribute("aria-label", count ? "Notifications, " + count + " unread" : "Notifications");
   }
 
+  /* Shown on the bell (a dot, for phones and keyboards too), in its label and
+     at the top of the open list. null clears it. */
+  let problem = null;
+  function setProblem(text) {
+    problem = text;
+    warn.hidden = !text;
+    if (text) button.title = text; else button.removeAttribute("title");
+    const label = button.getAttribute("aria-label").replace(/ \(.*\)$/, "");
+    button.setAttribute("aria-label", text ? label + " (" + text + ")" : label);
+  }
+
   async function refreshCount() {
     if (!button || document.hidden) return;
     try {
       const data = await window.NUML.api("/api/notifications/unread-count");
+      failures = 0;
       setCount(data.count);
-      button.removeAttribute("title");
+      setProblem(null);
     } catch (err) {
       // A 401 is already on its way to the login page. Anything else: keep the
-      // old badge and say why on hover, instead of an error every 15 seconds.
-      button.title = "Could not check notifications: " + err.message;
+      // old badge, show the dot, and ask less often (see schedule()).
+      failures++;
+      setProblem("could not check notifications: " + err.message);
+      if (err.status === 403) stop();   // this account has no notifications here: asking again won't help
     }
   }
 
+  /* Every 15 s; every 60 s after 3 failures in a row, until one works again. */
+  function schedule() {
+    timer = window.setTimeout(async () => {
+      await refreshCount();
+      if (timer) schedule();
+    }, failures >= FAILS_BEFORE_SLOW ? SLOW_POLL_MS : POLL_MS);
+  }
+
+  /* One error line at a time: a new one replaces the last. */
   function showError(err) {
+    panel.querySelectorAll(".numl-error").forEach((n) => n.remove());
     panel.appendChild(el("p", "numl-error", err.message || "Something went wrong."));
   }
 
@@ -144,12 +194,13 @@
     await Promise.all([loadList(), refreshCount()]);
   }
 
-  function linkFor(kind) {
-    const page = kind && kind.page && window.NUML.PAGES[kind.page];
+  function linkFor(kind, message) {
+    const key = kind.page === "upload" ? uploadPage(String(message || "")) : kind.page;
+    const page = key && window.NUML.PAGES[key];
     if (!page) return null;
-    if (kind.page === "review" && !window.NUML.isAdmin(window.NUML.getUser())) return null;
-    if (kind.page === "timetable" && window.NUML.isAdmin(window.NUML.getUser())) return null;
-    const a = el("a", "numl-link", kind.page === "review" ? "Open the review page" : "Open My Timetable");
+    if (key === "review" && !window.NUML.isAdmin(window.NUML.getUser())) return null;
+    if (key === "timetable" && window.NUML.isAdmin(window.NUML.getUser())) return null;
+    const a = el("a", "numl-link", LINK_TEXT[key]);
     a.href = page;
     return a;
   }
@@ -163,15 +214,16 @@
     const head = el("div", "numl-bell-head");
     head.append(el("strong", null, "Notifications"), all);
     panel.appendChild(head);
+    if (problem) panel.appendChild(el("p", "numl-warn", "The count may be out of date: " + problem + "."));
 
     if (!items.length) {
       panel.appendChild(el("p", "numl-empty", "No notifications yet."));
       return;
     }
     items.forEach((n) => {
-      const kind = KINDS[n.type] || null;
+      const kind = KINDS[n.type] || OTHER;
       const row = el("div", "numl-note" + (n.is_read ? "" : " unread"));
-      if (kind) row.appendChild(el("span", "numl-kind", kind.label));
+      row.appendChild(el("span", "numl-kind", kind.label));
       row.appendChild(el("p", null, n.message));
       row.appendChild(el("small", null, when(n.created_at)));
       if (!n.is_read) {
@@ -180,7 +232,7 @@
         read.addEventListener("click", () => markRead(n.id));
         row.appendChild(read);
       }
-      const link = linkFor(kind);
+      const link = linkFor(kind, n.message);
       if (link) {
         row.appendChild(document.createTextNode(" "));
         row.appendChild(link);
@@ -199,6 +251,10 @@
   }
 
   function toggle(open) {
+    if (open) {
+      // On a phone the list is fixed to the screen's sides (CSS), just under the bell.
+      document.documentElement.style.setProperty("--numl-bell-top", Math.round(button.getBoundingClientRect().bottom + 8) + "px");
+    }
     panel.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
     if (open) loadList();
@@ -225,15 +281,22 @@
 
     button = el("button", "numl-bell");
     button.type = "button";
-    button.setAttribute("aria-haspopup", "true");
+    // A disclosure (aria-expanded + aria-controls), not a popup menu or a dialog:
+    // the list is an ordinary region after the button, reached with Tab.
     button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", "numlBellPanel");
     button.setAttribute("aria-label", "Notifications");
     button.appendChild(bellIcon());
     badge = el("span", "numl-bell-badge");
     badge.setAttribute("aria-hidden", "true");
     badge.hidden = true;
     button.appendChild(badge);
+    warn = el("span", "numl-bell-warn");
+    warn.setAttribute("aria-hidden", "true");   // the label says it
+    warn.hidden = true;
+    button.appendChild(warn);
     panel = el("div", "numl-bell-panel");
+    panel.id = "numlBellPanel";
     panel.setAttribute("role", "region");
     panel.setAttribute("aria-label", "Notifications");
     panel.hidden = true;
@@ -241,15 +304,20 @@
 
     button.addEventListener("click", () => toggle(panel.hidden));
     document.addEventListener("click", (e) => { if (!panel.hidden && !slot.contains(e.target)) toggle(false); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) toggle(false); });
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshCount(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || panel.hidden) return;
+      toggle(false);
+      button.focus();   // back to the bell, wherever focus was in the list
+    });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && timer) refreshCount(); });
 
     refreshCount();
-    timer = window.setInterval(refreshCount, POLL_MS);
+    schedule();
   }
 
+  /* No more asking: on logout (common.js) and after a 403. */
   function stop() {
-    if (timer) window.clearInterval(timer);
+    if (timer) window.clearTimeout(timer);
     timer = null;
   }
 

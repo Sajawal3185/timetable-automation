@@ -27,7 +27,7 @@ console.log("1. Student login: students only");
   const r = await tryLogin("login.html", "se-9244330", "frontend-test-1");
   check(saved(r.w) && saved(r.w).role === "student" && r.msg === "", "a student logs in: " + r.msg);
 
-  for (const [who, what] of [["tr-100201", "teacher"], ["hod-100301", "HOD"]]) {
+  for (const [who, what] of [["tr-100201", "teacher"], ["hod-100301", "HOD"], ["crd-100302", "coordinator"]]) {
     const t = await tryLogin("login.html", who, "frontend-test-1");
     check(/The Archive is for students/.test(t.msg), `a ${what} is turned away: ${t.msg}`);
     check(!t.w.localStorage.getItem("numlToken") && !saved(t.w), `  and their token is thrown away`);
@@ -115,7 +115,8 @@ console.log("4. Signup: students only in this page (teachers use the Timetable's
     body: JSON.stringify({ email: "ali.khan@gmail.com", name: "Ali", department_id: 1, password: PW })
   });
   const body = await direct.json();
-  check(direct.status === 400 && /NUML email/.test(body.detail), "the server refuses a non-NUML email: " + direct.status + " " + body.detail);
+  // The status and "no code sent", not the wording, which differs when teacher signup is closed.
+  check(direct.status === 400 && lastCode("ali.khan@gmail.com") === null, "the server refuses a non-NUML email: " + direct.status + " " + body.detail);
 
   await tryEmail(STUDENT.toUpperCase());
   check(!$(d, "suDetailsStep").hidden, "student email -> details form (any case)");

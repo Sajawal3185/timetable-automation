@@ -185,8 +185,8 @@ function setupUpload() {
   const types = NUML.fileTypes("lectures", me);   // students: no old .doc/.ppt (backend rule)
   $("uFile").accept = types.accept;
 
-  // A teacher's upload is always filed under their own name (backend rule).
-  $("uInstructorLabel").hidden = role === "teacher";
+  // Students and admins upload here (teachers, HODs and coordinators get 403), so
+  // the instructor is always typed; an admin may leave it out.
   $("uInstructor").required = role === "student";
   $("uploadNote").textContent = NUML.isReviewed(me)
     ? "An admin checks every student upload before it appears for everyone. You can follow it under \"My uploads\"."

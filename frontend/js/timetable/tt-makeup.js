@@ -33,7 +33,7 @@
   const bookedEmpty = document.getElementById("mkBookedEmpty");
 
   if (me.teacher_id == null) {
-    TT.showMsg(msg, "Your account is not linked to a teacher record yet, so makeup classes cannot be searched.", "error");
+    TT.showMsg(msg, "Your account is not linked to a teacher record yet, so makeup classes cannot be searched. " + TT.unlinkedHelp(me), "error");
     findBtn.disabled = true;
     return;
   }

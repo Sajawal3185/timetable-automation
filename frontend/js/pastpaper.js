@@ -153,8 +153,6 @@ function setupUpload() {
   const me = NUML.getUser();
   const types = NUML.fileTypes("papers", me);   // students: no old .doc (backend rule)
   $("uFile").accept = types.accept;
-  // A teacher's paper is always filed under their own name (backend rule), so no field for them.
-  $("uInstructorLabel").hidden = Boolean(me && me.role === "teacher");
   $("uploadNote").textContent = NUML.isReviewed(me)
     ? "An admin checks every student upload before it appears for everyone. You can follow it under \"My uploads\"."
     : "Your upload is published right away.";
