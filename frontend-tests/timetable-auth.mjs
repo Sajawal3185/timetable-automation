@@ -230,6 +230,13 @@ console.log("6. A coordinator gets the department pages");
   check(["My Timetable", "Swap Approvals", "Makeup Classes"].every((l) => labels.includes(l)) && !labels.includes("Swap Requests"),
     "nav: " + labels.join(", "));
   check(/Coordinator/.test(c.d.body.textContent) && /in your department/.test(text(c.d, "apprSummary")), "labelled Coordinator, department summary");
+  // The Archive answers 403 to staff (#140): only an admin's logo leads there.
+  const logo = c.d.querySelector(".tt-logo");
+  check(logo.textContent === "NUML Timetable" && !/index\.html/.test(logo.getAttribute("href")) &&
+    [...c.d.querySelectorAll("a")].every((a) => a.hidden || !/index\.html$/.test(a.getAttribute("href") || "")),
+    "no link to the Archive for a coordinator: " + logo.textContent + " -> " + logo.getAttribute("href"));
+  const adm = await open("timetable/admin.html", "adm-100001", { side: "timetable", wait: 2500 });
+  check(/NUML Archive/.test(adm.d.querySelector(".tt-logo").textContent), "an admin's logo still leads to the Archive");
   check(c.errors.length === 0, "no page errors " + c.errors.join("; "));
 }
 

@@ -59,6 +59,7 @@
 
   let dept = null;
   let checkedFile = null;   // the file that passed "Check file", for Save
+  let uploadRun = 0;        // bumped by every check, save and reset: a late answer to an older one is dropped
   let editing = null;       // the event being edited, or null
 
   /* ---- Small helpers ---------------------------------------------------- */
@@ -112,10 +113,24 @@
       const on = t.dataset.panel === panelId;
       t.classList.toggle("active", on);
       t.setAttribute("aria-selected", on ? "true" : "false");
+      t.tabIndex = on ? 0 : -1;   // one tab stop for the row; arrows move inside it
       $(t.dataset.panel).hidden = !on;
     });
   }
   tabs.forEach((t) => t.addEventListener("click", () => openTab(t.dataset.panel)));
+
+  // Left/Right (wrapping), Home and End move between the visible tabs and open them.
+  $("dpTabs").addEventListener("keydown", (event) => {
+    const shown = tabs.filter((t) => !t.hidden);
+    const at = shown.indexOf(document.activeElement);
+    if (at === -1) return;
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: shown.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const tab = shown[(to + shown.length) % shown.length];
+    openTab(tab.dataset.panel);
+    tab.focus();
+  });
 
   /* ---- Which department --------------------------------------------------- */
   let departments;
@@ -161,28 +176,33 @@
   async function loadStaff() {
     if (!runsStaff) return;
     const tableEl = $("dpStaffTable");
+    const forDept = dept;
     TT.clear(tableEl);
     msg("dpStaffMsg", "Loading…");
     let users;
     let records;
     try {
-      const byRole = (role) => api.request("GET", "/api/admin/users", { query: { role, department_id: dept.id, limit: 200 } });
+      const byRole = (role) => api.request("GET", "/api/admin/users", { query: { role, department_id: forDept.id, limit: 200 } });
       const [coordinators, hods, teachers, recs] = await Promise.all([
         byRole("coordinator"), byRole("hod"), byRole("teacher"),
-        api.request("GET", "/api/teachers", { query: { department_id: dept.id } })
+        api.request("GET", "/api/teachers", { query: { department_id: forDept.id } })
       ]);
       users = coordinators.concat(hods, teachers);
       records = recs;
     } catch (err) {
-      fail("dpStaffMsg", err);
+      if (forDept === dept) fail("dpStaffMsg", err);
       return;
     }
+    if (forDept !== dept) return;   // an admin picked another department meanwhile
 
     const hod = users.find((u) => u.role === "hod") || null;
     const coordinator = users.find((u) => u.role === "coordinator") || null;
     const unlinked = records.filter((r) => r.user_id == null).length;
     msg("dpStaffMsg", "HOD: " + (hod ? hod.name : "none yet") + " · Coordinator: " + (coordinator ? coordinator.name : "none yet") +
-      " · " + (unlinked === 1 ? "1 teacher record is" : unlinked + " teacher records are") + " not linked to an account.");
+      " · " + (unlinked === 1 ? "1 teacher record is" : unlinked + " teacher records are") + " not linked to an account." +
+      // Said here too, not only in the disabled buttons' tooltips, which phones never show.
+      (hod || (isAdmin && coordinator) ? " One HOD and one coordinator per department: to give the role to someone else, " +
+        "change the current one back to teacher first." : ""));
     $("dpStaffEmpty").hidden = users.length > 0;
     if (!users.length) return;
 
@@ -252,7 +272,8 @@
      (one step on the server), so this page is no longer theirs. */
   async function handOver(u) {
     if (!window.confirm("Make " + u.name + " the coordinator of " + dept.code + "?\n\n" +
-      "You become a teacher straight away and can no longer open this page.")) return;
+      "You will become a teacher straight away and can no longer open this page. Only " + u.name +
+      " or an admin can make you coordinator again.")) return;
     msg("dpStaffMsg", "Handing over…");
     try {
       await api.request("PUT", "/api/admin/users/" + u.id, { body: { role: "coordinator" } });
@@ -270,9 +291,12 @@
     $("dpKindHint").textContent = UPLOAD_HINT[kind] + (kind === "timetable" ? "" : LIST_NOTE);
   }
 
+  /* A new file, kind or department: the last check no longer applies. */
   function resetUpload() {
+    uploadRun++;
     checkedFile = null;
     $("dpSave").disabled = true;
+    $("dpCheck").disabled = false;
     TT.clear($("dpReport"));
     msg("dpUploadMsg", "");
   }
@@ -299,6 +323,7 @@
       path = "/api/timetable/import";
     }
 
+    const run = ++uploadRun;
     $("dpCheck").disabled = true;
     $("dpSave").disabled = true;
     msg("dpUploadMsg", dryRun ? "Reading the file…" : "Saving…");
@@ -306,11 +331,15 @@
     try {
       report = await api.request("POST", path, { body: form, timeoutMs: 120000 });   // a big PDF takes a while
     } catch (err) {
+      if (run !== uploadRun) return;   // the file, kind or department changed meanwhile
       fail("dpUploadMsg", err);
       $("dpCheck").disabled = false;
       $("dpSave").disabled = dryRun || !checkedFile;   // a failed save may be tried again
       return;
     }
+    // A check for a file, kind or department that is no longer chosen must not
+    // open Save. A save that finished still happened: its report is shown.
+    if (dryRun && run !== uploadRun) return;
     $("dpCheck").disabled = false;
     renderReport(kind, report);
 
@@ -351,6 +380,12 @@
 
     const card = el("section", { className: "tt-card dp-report", attrs: { id: "dpReportCard" } },
       [el("h2", { text: r.dry_run ? "Check: nothing saved yet" : "Saved" })].concat(lines.map((t) => el("p", { text: t }))));
+    // Things to know before saving that skip nothing (#137: a shared room changing hands)
+    const notes = r.notes || [];
+    if (notes.length) {
+      card.appendChild(el("h3", { text: "Before you save" }));
+      card.appendChild(el("ul", { className: "dp-notes" }, notes.map((n) => el("li", { text: n }))));
+    }
     const issues = r.issues || [];
     if (issues.length) {
       card.appendChild(el("h3", { text: issues.length + (issues.length === 1 ? " problem" : " problems") + " (those rows are skipped)" }));
@@ -371,14 +406,16 @@
 
   async function loadRooms() {
     const tableEl = $("dpRoomsTable");
+    const forDept = dept;
     TT.clear(tableEl);
     let rooms;
     try {
-      rooms = await api.request("GET", "/api/rooms", { query: { department_id: dept.id, limit: 500 } });
+      rooms = await api.request("GET", "/api/rooms", { query: { department_id: forDept.id, limit: 500 } });
     } catch (err) {
-      fail("dpRoomsMsg", err);
+      if (forDept === dept) fail("dpRoomsMsg", err);
       return;
     }
+    if (forDept !== dept) return;   // another department was picked meanwhile
     const ownFirst = (r) => (r.department_id === dept.id ? 0 : 1);
     rooms.sort((a, b) => (ownFirst(a) - ownFirst(b)) || a.name.localeCompare(b.name));
     $("dpRoomsEmpty").hidden = rooms.length > 0;
@@ -468,14 +505,16 @@
 
   async function loadEvents() {
     const tableEl = $("dpEventsTable");
+    const forDept = dept;
     TT.clear(tableEl);
     let events;
     try {
-      events = await api.request("GET", "/api/events", { query: { department_id: dept.id, limit: 500 } });
+      events = await api.request("GET", "/api/events", { query: { department_id: forDept.id, limit: 500 } });
     } catch (err) {
-      fail("dpEventsMsg", err);
+      if (forDept === dept) fail("dpEventsMsg", err);
       return;
     }
+    if (forDept !== dept) return;   // another department was picked meanwhile
     $("dpEventsEmpty").hidden = events.length > 0;
     if (!events.length) return;
     tableEl.appendChild(headRow(["Event", "Type", "Dates", "Where", "For", ""]));

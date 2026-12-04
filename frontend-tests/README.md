@@ -14,7 +14,7 @@ from #86.)
 
 ## Run them
 
-Use a **fresh** scratch database each time: the scripts expect the demo seed,
+Use a **fresh** scratch database for **each script**, and again before running one a second time (a second run fails on the accounts the first one made): the scripts expect the demo seed,
 one admin with a personal email, and nothing else. Never point this at staging.
 Inside a script the numbered sections run in order and build on each other (in
 `archive-auth.mjs`, section 6 uses the account section 4 made, and 6b changes the
