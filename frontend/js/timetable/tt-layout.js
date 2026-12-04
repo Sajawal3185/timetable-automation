@@ -91,13 +91,21 @@
     clear(nav);
     nav.setAttribute("aria-label", "Timetable navigation");
 
-    // Text logo, the way back to the Archive. It replaces the header's own
-    // "Back to NUML Archive" line, which is hidden on pages that have this nav.
-    const logo = el("a", { className: "tt-logo", attrs: { href: P.archive, "aria-label": "Back to NUML Archive" } }, [
-      el("span", { className: "tt-logo-arrow", text: "←", attrs: { "aria-hidden": "true" } }),
-      document.createTextNode(" NUML "),
-      el("span", { className: "tt-logo-accent", text: "Archive" })
-    ]);
+    // Text logo. It replaces the header's own "Back to NUML Archive" line,
+    // which is hidden on pages that have this nav. Only an admin uses both
+    // apps: the Archive answers 403 to teachers, HODs and coordinators (#140),
+    // so their logo stays in the Timetable and leads to their start page.
+    const toArchive = me.role === "admin";
+    const logo = toArchive
+      ? el("a", { className: "tt-logo", attrs: { href: P.archive, "aria-label": "Back to NUML Archive" } }, [
+        el("span", { className: "tt-logo-arrow", text: "←", attrs: { "aria-hidden": "true" } }),
+        document.createTextNode(" NUML "),
+        el("span", { className: "tt-logo-accent", text: "Archive" })
+      ])
+      : el("a", { className: "tt-logo", attrs: { href: C.START_PAGE[me.role] || P.timetable, "aria-label": "NUML Timetable, your start page" } }, [
+        document.createTextNode("NUML "),
+        el("span", { className: "tt-logo-accent", text: "Timetable" })
+      ]);
     const back = document.querySelector(".page-head > .back-link");
     if (back) back.hidden = true;
 
@@ -258,8 +266,19 @@
       names.courseCode(e.course_id) + " · " + names.sectionLabel(e.section_id) + " · " + names.roomLabel(e.room_id);
   }
 
+  /* Said when the account has no teacher record (me.teacher_id is null), on
+     every page that needs one. Who to ask depends on the role: a coordinator
+     is the one who links accounts, so they are not told to ask themselves.
+     A record also gets linked on its own when the department's teacher list
+     has the same email. */
+  function unlinkedHelp(me) {
+    return me.role === "coordinator"
+      ? "Link it to your record yourself under Department → Staff, or ask an admin."
+      : "Your department's coordinator (or an admin) links it on the Department page.";
+  }
+
   window.TT = {
     init, el, clear, hhmm, when, showMsg, showError, loadNames,
-    DAYS, byDayTime, entryLabel, ROLE_LABEL, logout
+    DAYS, byDayTime, entryLabel, ROLE_LABEL, logout, unlinkedHelp
   };
 })();
