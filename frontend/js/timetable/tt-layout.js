@@ -256,8 +256,19 @@
       names.courseCode(e.course_id) + " · " + names.sectionLabel(e.section_id) + " · " + names.roomLabel(e.room_id);
   }
 
+  /* Said when the account has no teacher record (me.teacher_id is null), on
+     every page that needs one. Who to ask depends on the role: a coordinator
+     is the one who links accounts, so they are not told to ask themselves.
+     A record also gets linked on its own when the department's teacher list
+     has the same email. */
+  function unlinkedHelp(me) {
+    return me.role === "coordinator"
+      ? "Link it to your record yourself, or ask an admin."
+      : "Your department's coordinator (or an admin) links it.";
+  }
+
   window.TT = {
     init, el, clear, hhmm, when, showMsg, showError, loadNames,
-    DAYS, byDayTime, entryLabel, ROLE_LABEL, logout
+    DAYS, byDayTime, entryLabel, ROLE_LABEL, logout, unlinkedHelp
   };
 })();
