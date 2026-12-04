@@ -15,6 +15,9 @@ from #86.)
 
 Use a **fresh** scratch database each time: the scripts expect the demo seed,
 one admin with a personal email, and nothing else. Never point this at staging.
+Inside a script the numbered sections run in order and build on each other (in
+`archive-auth.mjs`, section 6 uses the account section 4 made, and 6b changes the
+admin password that section 7 logs in with), so run a script whole, never one section.
 
 1. Start the backend in Git Bash, from `backend-php/`:
 

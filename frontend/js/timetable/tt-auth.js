@@ -21,6 +21,9 @@
      puts the label back (it leaves disabled as it is). Counted from a deadline,
      not by ticks: browsers slow timers down in a background tab, which is
      exactly where people are while they fetch the code from their mail. */
+  /* resendWait, isLockout and mockNotice have twins in the Archive's
+     js/auth-steps.js (the two apps share no scripts). A fix to one belongs in
+     the other too. */
   function resendWait(btn) {
     const deadline = Date.now() + A.RESEND_SECONDS * 1000;
     btn.disabled = true;
