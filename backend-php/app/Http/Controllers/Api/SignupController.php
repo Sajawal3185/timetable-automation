@@ -36,8 +36,11 @@ use Illuminate\Support\Facades\Log;
  * student; a student domain address that fits no student pattern is refused.
  * name@numl.edu.pk (signup.staff_domains) makes a teacher with no approval
  * step (decided 3 Dec; the Timetable's signup page, the Archive's is for
- * students). Signup never makes anyone more than a teacher: only an admin makes
- * anyone HOD or admin, and links a teacher account to its teacher record.
+ * students). Signup never makes anyone more than a teacher: a coordinator or an
+ * admin makes a HOD (admins only by `php artisan admin:create`), and a
+ * coordinator or an admin links a teacher account to its teacher record, unless
+ * the department's teachers list already has that email (then it links itself).
+ * SIGNUP_STAFF_DOMAINS= (empty) closes teacher signup at once, open signups too.
  */
 class SignupController extends Controller
 {
@@ -97,6 +100,11 @@ class SignupController extends Controller
             $pending += ['kind' => 'student', 'identifier' => explode('@', $email)[0],   // numl-f24-26789
                 'section_id' => $section->id, 'roll_number' => $roll, 'sys_id' => $sysId];
         } else {
+            // One mailbox, one account: name+x@numl.edu.pk reaches name@'s inbox, so
+            // + would let one person make several teacher accounts (review of #138).
+            if (str_contains(explode('@', $email)[0], '+')) {
+                abort(400, 'Use your NUML email as it is, without a "+" part.');
+            }
             $pending += ['kind' => 'staff', 'identifier' => $email];                     // staff log in with the email
         }
 

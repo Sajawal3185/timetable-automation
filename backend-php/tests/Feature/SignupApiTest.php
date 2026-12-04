@@ -74,7 +74,9 @@ class SignupApiTest extends TestCase
     public function test_teachers_sign_up_with_a_numl_email(): void
     {
         // the shipped default, when Render sets nothing (decided 3 Dec)
+        // env() reads all three places, so all three are cleared and all three put back
         $env = getenv('SIGNUP_STAFF_DOMAINS');
+        $saved = [$_ENV['SIGNUP_STAFF_DOMAINS'] ?? null, $_SERVER['SIGNUP_STAFF_DOMAINS'] ?? null];
         putenv('SIGNUP_STAFF_DOMAINS');
         unset($_ENV['SIGNUP_STAFF_DOMAINS'], $_SERVER['SIGNUP_STAFF_DOMAINS']);
         try {
@@ -82,6 +84,12 @@ class SignupApiTest extends TestCase
         } finally {
             if ($env !== false) {
                 putenv("SIGNUP_STAFF_DOMAINS=$env");
+            }
+            if ($saved[0] !== null) {
+                $_ENV['SIGNUP_STAFF_DOMAINS'] = $saved[0];
+            }
+            if ($saved[1] !== null) {
+                $_SERVER['SIGNUP_STAFF_DOMAINS'] = $saved[1];
             }
         }
         $this->assertSame(['numl.edu.pk'], $shipped);
@@ -102,6 +110,40 @@ class SignupApiTest extends TestCase
         $this->assertSame([0, []], [PendingSignup::count(), $this->outbox]);
 
         $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(202);   // students still can
+    }
+
+    public function test_closing_staff_signup_stops_open_signups_too(): void
+    {
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
+        $code = $this->lastCode(self::STAFF);
+
+        config(['timetable.signup.staff_domains' => []]);   // closed while the code is in the inbox
+        $this->postJson('/api/auth/resend-code', ['email' => self::STAFF])->assertStatus(400);
+        $this->postJson('/api/auth/verify-email', ['email' => self::STAFF, 'code' => $code])->assertStatus(400)
+            ->assertJsonPath('detail', 'Signup is for students. Use your NUML student email (ending in @numls.edu.pk or @numlit.edu.pk).');
+        $this->assertSame(0, User::where('email', self::STAFF)->count());
+    }
+
+    public function test_staff_domains_match_exactly(): void
+    {
+        foreach (['x@fakenuml.edu.pk', 'x@mail.numl.edu.pk', 'x@numl.edu.pk.evil.com', 'x@numl.edu', 'x@NUML.EDU.PK.'] as $email) {
+            $this->postJson('/api/auth/signup', $this->staffBody(['email' => $email]))->assertStatus(400);
+        }
+        $this->assertSame([0, []], [PendingSignup::count(), $this->outbox]);
+    }
+
+    public function test_a_staff_email_is_lowercased_and_the_role_is_never_taken_from_the_body(): void
+    {
+        $this->postJson('/api/auth/signup', $this->staffBody(['email' => 'Ali.Khan@NUML.edu.pk', 'role' => 'admin', 'kind' => 'student']))
+            ->assertStatus(202)->assertJsonPath('email', self::STAFF)->assertJsonPath('kind', 'staff');
+        $this->verify(self::STAFF)->assertOk()->assertJsonPath('user.role', 'teacher');
+    }
+
+    public function test_a_plus_in_a_staff_email_is_refused(): void
+    {
+        $this->postJson('/api/auth/signup', $this->staffBody(['email' => 'ali.khan+2@numl.edu.pk']))->assertStatus(400)
+            ->assertExactJson(['detail' => 'Use your NUML email as it is, without a "+" part.']);
+        $this->assertSame([], $this->outbox);
     }
 
     /** Called by the fake sender. */
