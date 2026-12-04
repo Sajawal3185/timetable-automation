@@ -58,7 +58,7 @@ New formats are one line in `config/timetable.php` (`signup.student_patterns`). 
 | POST | `/api/auth/verify-email` | `{email, code}` | `200 {token, user}`, like login | `400` wrong code, the signup expired, or a newer code replaced it meanwhile, `409` the email or roll number got an account meanwhile, `429` too many tries |
 | POST | `/api/auth/resend-code` | `{email}` | `202` | `400` no open signup, `429` within a minute, the email is locked, or another resend for it is being sent at the same moment |
 | POST | `/api/auth/forgot-password` | `{identifier}` (ID or email) | always `202 {detail}`, so it can't reveal which accounts exist | `429` only from the per-address limit |
-| POST | `/api/auth/reset-password` | `{identifier, code, new_password}` | `200 {detail}`; every older token stops working | `400` wrong code, a newer code replaced it meanwhile, or unknown account (same message), `429` too many tries |
+| POST | `/api/auth/reset-password` | `{identifier, code, new_password}` | `200 {detail}`; every older token stops working | `400` wrong code, a newer code replaced it meanwhile, or unknown account (same message), `422` an admin's new password is under 12 characters (checked only after the code, so it reveals nothing; the code still works), `429` too many tries |
 
 User object: `{id, name, role, identifier, department_id, section_id, teacher_id}`. `department_id`, `section_id` and `teacher_id` are `null` when they do not apply; `teacher_id` is the `Teacher` row linked to this account, used to load a teacher's own timetable.
 

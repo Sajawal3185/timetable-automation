@@ -4,6 +4,7 @@ namespace App\Console\Commands\Concerns;
 
 use App\Rules\MaxBytes;
 use App\Rules\NoNulByte;
+use App\Services\Security;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
@@ -37,9 +38,10 @@ trait AsksAdminDetails
     protected function askNewPassword(): ?string
     {
         // false: never fall back to a VISIBLE prompt if the terminal can't hide input.
-        $password = (string) $this->secret('Password (8+ characters, not shown)', false);
+        $min = Security::ADMIN_MIN_PASSWORD;
+        $password = (string) $this->secret("Password ($min+ characters, not shown)", false);
         $errors = Validator::make(['password' => $password],
-            ['password' => ['required', 'string', 'min:8', new MaxBytes, new NoNulByte]])->errors();
+            ['password' => ['required', 'string', "min:$min", new MaxBytes, new NoNulByte]])->errors();
         if ($errors->isNotEmpty()) {
             $this->error($errors->first('password'));
 

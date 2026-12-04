@@ -19,7 +19,7 @@ class AdminCreateTest extends TestCase
 {
     private const PASSWORD = 'long-enough-1';
 
-    private const ASK_PASSWORD = 'Password (8+ characters, not shown)';
+    private const ASK_PASSWORD = 'Password (12+ characters, not shown)';
 
     /** admin:create up to (not including) the password prompts, answered "yes". */
     private function create(string $email, string $name, ?string $retype = null): PendingCommand
