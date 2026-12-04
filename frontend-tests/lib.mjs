@@ -39,8 +39,9 @@ class Loader extends ResourceLoader {
 
 /* Opens frontend/html/<page> (may carry ?query). who: an identifier to log in as,
    a {token, me} session, or null. Logged in on both sides. */
-/* side: "both" (default), or "timetable" for an old Timetable-only session. */
-export async function open(page, who = null, { mock = false, wait = 1500, side = "both" } = {}) {
+/* side: "both" (default), or "timetable" for an old Timetable-only session.
+   setup(w): runs before the page's scripts, e.g. to stub one answer of w.fetch. */
+export async function open(page, who = null, { mock = false, wait = 1500, side = "both", setup = null } = {}) {
   const session = who ? (typeof who === "string" ? await login(who) : who) : null;
   const errors = [];
   const file = page.split("?")[0];
@@ -73,6 +74,7 @@ export async function open(page, who = null, { mock = false, wait = 1500, side =
       w.confirm = () => true;
       w.open = () => ({ location: {}, close() {} });
       w.addEventListener("error", (e) => errors.push("js error: " + e.message));
+      if (setup) setup(w);
     },
     virtualConsole: quietConsole()
   });
@@ -103,8 +105,14 @@ export function submit(w, form) {
 /* The newest 6-digit code emailed to this address, read from the backend log. */
 export function lastCode(email) {
   const text = fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8") : "";
-  const parts = text.split("EMAIL (console, not sent) to=" + email).slice(1);
-  if (!parts.length) return null;
-  const m = /\b(\d{6})\b/.exec(parts[parts.length - 1]);
-  return m ? m[1] : null;
+  // One log entry per email: from its "to=<email>" (the whole address, so ali@x
+  // doesn't match ali@x.y) up to the next entry. The last entry's 6 digits win.
+  const escaped = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const entry = new RegExp("EMAIL \\(console, not sent\\) to=" + escaped + "(?![\\w.@-])([\\s\\S]*?)(?=EMAIL \\(console|$)", "g");
+  let code = null;
+  for (const m of text.matchAll(entry)) {
+    const found = /\b(\d{6})\b/.exec(m[1]);
+    if (found) code = found[1];
+  }
+  return code;
 }

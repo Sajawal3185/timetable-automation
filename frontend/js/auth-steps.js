@@ -52,9 +52,15 @@
     return "Signup is for students. Use your NUML student email (ending in @numls.edu.pk or @numlit.edu.pk).";
   }
 
+  /* The backend's password rules: at least 8 characters (Laravel's min:8
+     counts letters, so an emoji is one) and at most 72 BYTES, bcrypt's limit
+     (backend MaxBytes). The two differ for anything but plain English: an Urdu
+     letter is 2 bytes in UTF-8, an emoji 4. So the messages say which one. */
   function passwordError(pw, pw2) {
-    if (pw.length < RULES.MIN_PASSWORD || new TextEncoder().encode(pw).length > RULES.MAX_PASSWORD) {
-      return "Password must be " + RULES.MIN_PASSWORD + " to " + RULES.MAX_PASSWORD + " characters.";
+    if (Array.from(pw).length < RULES.MIN_PASSWORD) return "Password must be at least " + RULES.MIN_PASSWORD + " characters.";
+    if (new TextEncoder().encode(pw).length > RULES.MAX_PASSWORD) {
+      return "That password is too long. It can be up to " + RULES.MAX_PASSWORD + " bytes: an English letter, digit or " +
+        "symbol is 1, an Urdu letter 2, an emoji 4.";
     }
     return pw === pw2 ? null : "The two passwords don't match.";
   }
@@ -63,6 +69,9 @@
      puts the label back (it leaves disabled as it is). Counted from a deadline,
      not by ticks: browsers slow timers down in a background tab, which is
      exactly where people are while they fetch the code from their mail. */
+  /* resendWait, isLockout and mockNotice have twins in the Timetable's
+     js/timetable/tt-auth.js (the two apps share no scripts). A fix to one
+     belongs in the other too. */
   function resendWait(btn) {
     const deadline = Date.now() + RULES.RESEND_SECONDS * 1000;
     btn.disabled = true;
