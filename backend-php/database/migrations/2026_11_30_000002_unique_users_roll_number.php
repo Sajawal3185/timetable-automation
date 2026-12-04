@@ -24,6 +24,12 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // A blank roll number is no roll number. Older rows could hold '' (before
+        // ConvertEmptyStringsToNull and Identifiers::normalize); several of them
+        // would be reported as duplicates of each other and stop the deploy.
+        DB::table('users')->whereNotNull('roll_number')->whereRaw("TRIM(roll_number) = ''")
+            ->update(['roll_number' => null]);
+
         $found = $this->duplicates();
         if ($found !== []) {
             throw new RuntimeException("Can't make roll numbers unique: more than one account has "
