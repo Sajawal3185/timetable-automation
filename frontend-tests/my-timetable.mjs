@@ -4,6 +4,8 @@
 // (today, last week and in three weeks, all for section 1).
 import { API, open, check, done, login } from "./lib.mjs";
 
+// Depends on the demo seed (DemoSeed): BSSE-5A has 7 weekly classes, and the
+// roster student se-9244330 is in it. A change to the seed changes the counts checked here.
 const $ = (d, id) => d.getElementById(id);
 const withMakeups = Boolean(process.env.WITH_MAKEUPS);
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
