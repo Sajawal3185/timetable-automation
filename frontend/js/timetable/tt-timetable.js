@@ -25,7 +25,7 @@
 
   if (filterValue == null) {
     summary.textContent = "No timetable to show.";
-    TT.showMsg(msg, "Your account is not linked to a teacher record yet. Ask your department's coordinator (or an admin) to link it.", "error");
+    TT.showMsg(msg, "Your account is not linked to a teacher record yet. " + TT.unlinkedHelp(me), "error");
     return;
   }
 

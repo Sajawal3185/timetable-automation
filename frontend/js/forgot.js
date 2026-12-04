@@ -29,8 +29,8 @@
     $("fpIdLabel").textContent = "Email";
     $("fpId").placeholder = "Your admin email";
     $("fpIntro").textContent = "We'll send a code to your admin email.";
-    $("fpNoEmail").textContent = "If the email doesn't arrive, another admin can't set it for you: " +
-      "it is reset on the server (php artisan admin:reset-password).";
+    $("fpNoEmail").textContent = "If the email doesn't arrive, ask one of the other admins who can run commands " +
+      "on the server: they reset it there (php artisan admin:reset-password, DEPLOY.md). It can't be set on the website.";
   }
   let identifier = "";
   let stopResendWait = () => {};
