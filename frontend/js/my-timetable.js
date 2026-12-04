@@ -36,6 +36,8 @@
     return node;
   }
 
+  // Shows `text` in the summary (and an error below it if any). A caller that
+  // wants a link adds it to the summary afterwards: textContent here would wipe it.
   function fail(text, isError) {
     summary.textContent = text;
     msg.textContent = isError || "";
@@ -46,6 +48,10 @@
   function localDate(d) {
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
+  // The browser's own date on purpose: class_date is a plain date ("2026-12-09")
+  // that the person booking typed in Pakistan, with no time or zone to convert,
+  // and the students are in Pakistan too. (The test seed writes dates with the
+  // server's clock, UTC: frontend-tests/README.md says to run both on one TZ.)
   const now = new Date();
   const todayName = DAYS[(now.getDay() + 6) % 7];   // getDay(): 0 = Sunday
   const todayDate = localDate(now);
@@ -62,7 +68,7 @@
   const user = NUML.getUser();
   if (user && user.role !== "student") {
     const a = el("a", null, "Open the Timetable →");
-    a.href = "timetable/timetable-login.html";
+    a.href = NUML.PAGES.timetableLogin;
     fail("This page shows a student's section timetable. Staff and admins use the Timetable app. ");
     summary.appendChild(a);
     return;
@@ -107,9 +113,11 @@
   const teacher = (id) => (id == null ? "No teacher" : (teacherById.get(id) || {}).name || "Teacher #" + id);
   const sectionName = (sectionById.get(section) || {}).name || "Section #" + section;
 
-  // Past makeups are over. This week's (or one with no date) go into the grid;
-  // later ones are listed below it, so a makeup three weeks away isn't shown as
-  // this Wednesday's class.
+  // Past makeups are over. This week's go into the grid; later ones are listed
+  // below it, so a makeup three weeks away isn't shown as this Wednesday's class.
+  // One with no date (class_date is optional) holds its room every week, as the
+  // backend counts it (GET /api/rooms/empty), so it is in the grid every week and
+  // its card says "every <day>, no date set".
   const thisWeek = makeups.filter((m) => !dateOf(m) || (dateOf(m) >= todayDate && dateOf(m) <= weekEnd));
   const later = makeups.filter((m) => dateOf(m) > weekEnd)
     .sort((a, b) => dateOf(a).localeCompare(dateOf(b)) || String(a.start_time).localeCompare(String(b.start_time)));
@@ -130,7 +138,8 @@
     box.appendChild(el("strong", null, course(item.course_id)));
     box.appendChild(el("span", null, "Room: " + room(item.room_id)));
     box.appendChild(el("span", null, teacher(item.teacher_id)));
-    if (x.makeup && dateOf(item)) box.appendChild(el("small", null, "On " + item.day_of_week + " " + dateOf(item)));
+    if (x.makeup) box.appendChild(el("small", null, dateOf(item) ? "On " + item.day_of_week + " " + dateOf(item)
+      : "Every " + item.day_of_week + " (no date set)"));
     if (x.makeup && item.reason) box.appendChild(el("small", null, item.reason));
     return box;
   }

@@ -93,8 +93,14 @@ export function submit(w, form) {
 /* The newest 6-digit code emailed to this address, read from the backend log. */
 export function lastCode(email) {
   const text = fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8") : "";
-  const parts = text.split("EMAIL (console, not sent) to=" + email).slice(1);
-  if (!parts.length) return null;
-  const m = /\b(\d{6})\b/.exec(parts[parts.length - 1]);
-  return m ? m[1] : null;
+  // One log entry per email: from its "to=<email>" (the whole address, so ali@x
+  // doesn't match ali@x.y) up to the next entry. The last entry's 6 digits win.
+  const escaped = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const entry = new RegExp("EMAIL \\(console, not sent\\) to=" + escaped + "(?![\\w.@-])([\\s\\S]*?)(?=EMAIL \\(console|$)", "g");
+  let code = null;
+  for (const m of text.matchAll(entry)) {
+    const found = /\b(\d{6})\b/.exec(m[1]);
+    if (found) code = found[1];
+  }
+  return code;
 }

@@ -30,7 +30,8 @@
     resources: "tools-resources.html",
     gpa: "gpacal.html",
     review: "review-uploads.html",
-    timetable: "my-timetable.html"
+    timetable: "my-timetable.html",
+    timetableLogin: "timetable/timetable-login.html"   // the Timetable app (staff); relative to html/
   };
 
   /* Pages that work WITHOUT being logged in. Everything else is protected. */

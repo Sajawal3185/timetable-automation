@@ -30,7 +30,7 @@
       return { text: "Admin accounts log in on the admin page. ", link: NUML.PAGES.adminLogin, label: "Admins log in here →" };
     }
     // teacher / hod: they have Timetable accounts, not Archive ones
-    return { text: "The Archive is for students. Teachers and HODs use the Timetable.", link: "timetable/timetable-login.html", label: " Open the Timetable →" };
+    return { text: "The Archive is for students. Teachers and HODs use the Timetable.", link: NUML.PAGES.timetableLogin, label: " Open the Timetable →" };
   }
 
   function showError(text, link, label) {
