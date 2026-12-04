@@ -188,6 +188,17 @@ class SwapsApiTest extends TestCase
         $this->as('coordinator')->postJson("/api/swap-requests/$sid/approve")->assertOk()->assertJsonPath('status', 'approved');
     }
 
+    public function test_the_departments_coordinator_rejects_too(): void
+    {
+        $sid = $this->create()->json('id');
+
+        $this->as('coordinator_cs')->postJson("/api/swap-requests/$sid/reject", ['note' => 'no'])->assertForbidden()
+            ->assertExactJson(['detail' => 'You may not decide this swap request']);
+        $this->as('coordinator')->postJson("/api/swap-requests/$sid/reject", ['note' => 'Room needed'])->assertOk()
+            ->assertJsonPath('status', 'rejected');
+        $this->assertSame('Monday', $this->e['e1']->fresh()->day_of_week);   // nothing moved
+    }
+
     public function test_approve_rechecks_conflicts_at_decision_time(): void
     {
         $sid = $this->create()->json('id');   // e1 <-> e3, clean at request time

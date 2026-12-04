@@ -38,7 +38,7 @@ class TimetableApiTest extends TestCase
 
     public function test_list_timetable_filters(): void
     {
-        $this->asRole('student');
+        $this->asRole('teacher');   // every section: a student sees only their own (OwnSectionTest)
 
         $this->assertCount(2, $this->getJson('/api/timetable')->assertOk()->json());
         $this->assertCount(2, $this->getJson('/api/timetable?day=mon')->json());
@@ -61,7 +61,7 @@ class TimetableApiTest extends TestCase
 
     public function test_entry_fields_and_order(): void
     {
-        $this->asRole('student');
+        $this->asRole('teacher');   // every section: a student sees only their own (OwnSectionTest)
 
         $first = TimetableEntry::orderBy('start_time')->first();
         $rows = $this->getJson('/api/timetable')->json();
@@ -77,7 +77,7 @@ class TimetableApiTest extends TestCase
     {
         $this->getJson('/api/timetable')->assertUnauthorized();
 
-        $this->asRole('student');
+        $this->asRole('teacher');   // every section: a student sees only their own (OwnSectionTest)
         $this->getJson('/api/timetable?limit=2001')->assertStatus(422);
         $this->getJson('/api/timetable?skip=-1')->assertStatus(422);
         $this->assertCount(1, $this->getJson('/api/timetable?limit=1&skip=1')->json());
