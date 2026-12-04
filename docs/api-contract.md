@@ -52,7 +52,7 @@ New formats are one line in `config/timetable.php` (`signup.student_patterns`). 
 
 | Method | URL | Body | Success | Errors |
 | --- | --- | --- | --- | --- |
-| GET | `/api/auth/signup-options` | | `200 {departments: [{id, name, code}], sections: [{id, name, department_id}]}` | |
+| GET | `/api/auth/signup-options` | | `200 {departments: [{id, name, code}], sections: [{id, name, department_id}], staff_signup: bool, staff_domains: [string]}`. `staff_signup` is false (and `staff_domains` empty) when `SIGNUP_STAFF_DOMAINS` is empty: teacher signup is closed | |
 | POST | `/api/auth/signup` | `{email, name, department_id, password, section_id, roll_number}` (`se-9244330`) | `202 {email, kind: "student", expires_in}`; a code is emailed, nothing is an account yet (`kind` is `"staff"` only if staff signup is turned back on) | `400` not a NUML student email (staff and other domains included) or an unknown student format, `409` the email or the roll number has an account, `422` department, section or roll number, `429` within a minute of the last code or the email is locked, `503` the email couldn't be sent |
 | POST | `/api/auth/verify-email` | `{email, code}` | `200 {token, user}`, like login | `400` wrong code, the signup expired, or a newer code replaced it meanwhile, `409` the email or roll number got an account meanwhile, `429` too many tries |
 | POST | `/api/auth/resend-code` | `{email}` | `202` | `400` no open signup, `429` within a minute, the email is locked, or another resend for it is being sent at the same moment |

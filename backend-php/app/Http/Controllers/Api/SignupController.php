@@ -62,7 +62,11 @@ class SignupController extends Controller
     public function __construct(private EmailSender $mail) {}
 
     /**
-     * Departments and sections for the signup dropdowns.
+     * Departments and sections for the signup dropdowns, and whether teacher
+     * signup is open: staff_signup is false when SIGNUP_STAFF_DOMAINS is empty,
+     * and staff_domains lists the email endings it takes. The Timetable's signup
+     * page reads both, so it hides its form when signup is closed and never
+     * hard-codes a domain.
      *
      * @unauthenticated
      */
@@ -71,6 +75,8 @@ class SignupController extends Controller
         return response()->json([
             'departments' => Department::orderBy('name')->get()->map(fn ($d) => ['id' => $d->id, 'name' => $d->name, 'code' => $d->code]),
             'sections' => Section::orderBy('name')->get()->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'department_id' => $s->department_id]),
+            'staff_signup' => config('timetable.signup.staff_domains') !== [],
+            'staff_domains' => config('timetable.signup.staff_domains'),
         ]);
     }
 
