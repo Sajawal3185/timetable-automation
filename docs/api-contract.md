@@ -80,7 +80,7 @@ Swap object: `{id, requester_teacher_id, entry_id, target_entry_id, status (pend
 | --- | --- | --- | --- |
 | POST | `/api/makeup/find-slots` | teacher, hod, coordinator, admin | body `{section_id, teacher_id, course_id, duration_minutes? (30-240, default 60), preferred_room_id?, days?, term?}`. Returns `[{day_of_week, start_time, end_time, recommended_room, fallback_rooms, soft_warnings}]`; room object `{room_id, room_name, capacity, room_type, building, is_preferred}`. `403` not allowed to act for this teacher (see below), `422` bad day or unknown section/teacher/course |
 | POST | `/api/makeup` | teacher, hod, coordinator, admin | body `{course_id, section_id, teacher_id, room_id, day_of_week, start_time, end_time, class_date?, reason?, term?}`. `201` returns the makeup. `403` not allowed to book for this teacher, `404` something not found, `409` room too small or capacity unknown, wrong room type (a lab course needs a lab room, a lecture course cannot use a lab), a room of another department (a section uses its own department's rooms and the shared ones), a clash, or the room was booked by someone else a moment ago, `422` end before start or bad day |
-| GET | `/api/makeup` | any user | query: `section_id`, `teacher_id`. Only `scheduled` ones |
+| GET | `/api/makeup` | any user | query: `section_id`, `teacher_id`. Only `scheduled` ones. A student gets their own section's only: no `section_id` means theirs, another section is `403` "Students can only see their own section's classes", and a student with no section gets `[]` |
 
 Who may act for which teacher: a teacher only for their own `Teacher` record, a HOD or coordinator for any teacher in their own department, an admin for anyone.
 
@@ -138,7 +138,7 @@ A row adds what is missing and updates what is there; an **empty cell never clea
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/timetable` | any user | query: `section_id`, `teacher_id`, `room_id`, `course_id`, `department_id`, `day`, `skip`, `limit` |
+| GET | `/api/timetable` | any user | query: `section_id`, `teacher_id`, `room_id`, `course_id`, `department_id`, `day`, `skip`, `limit`. A student gets their own section's classes only (the other filters apply inside it): another section is `403`, no section gives `[]` |
 | POST | `/api/timetable/import` | hod, coordinator (own department), admin | multipart form: `department_code` (SE/AI/CS/IT; `403` "You can only upload your own department's timetable"), `dry_run` (missing or blank means `true`), `429` as for the department lists, `file` (.xlsx/.csv, max 10 MB; the PHP backend also takes .xls and .pdf) |
 
 Entry object: `{id, section_id, course_id, teacher_id, room_id, day_of_week, start_time, end_time}`.

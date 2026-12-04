@@ -17,6 +17,7 @@ use App\Services\Notifier;
 use App\Services\SchedulerRules;
 use App\Support\DayTime;
 use App\Support\Fmt;
+use App\Support\OwnSection;
 use App\Support\Roles;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -127,7 +128,9 @@ class MakeupController extends Controller
     {
         $q = $request->validate(['section_id' => ['nullable', 'integer'], 'teacher_id' => ['nullable', 'integer']]);
 
-        $makeups = MakeupClass::where('status', 'scheduled')
+        $query = MakeupClass::where('status', 'scheduled');
+        OwnSection::limit($query, $request->user(), $q['section_id'] ?? null);
+        $makeups = $query
             ->when($q['section_id'] ?? null, fn ($w, $id) => $w->where('section_id', $id))
             ->when($q['teacher_id'] ?? null, fn ($w, $id) => $w->where('teacher_id', $id))
             ->orderBy('day_of_week')->orderBy('start_time')->get();
