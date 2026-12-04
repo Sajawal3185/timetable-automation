@@ -206,12 +206,12 @@ class RoomController extends Controller
     public function teachers(Request $request): JsonResponse
     {
         $q = $request->validate(['department_id' => ['nullable', 'integer'], 'unlinked' => ['sometimes', 'in:true,false,1,0']]);
-        $admin = in_array(Roles::of($request->user()), [Roles::ADMIN, Roles::COORDINATOR], true);
+        $seesLinks = in_array(Roles::of($request->user()), [Roles::ADMIN, Roles::COORDINATOR], true);
 
         $rows = Teacher::orderBy('name')->orderBy('id')
             ->when($q['department_id'] ?? null, fn (Builder $b, $id) => $b->where('department_id', $id))
-            ->when($admin && in_array($q['unlinked'] ?? null, ['true', '1'], true), fn (Builder $b) => $b->whereNull('user_id'))
-            ->get($admin ? ['id', 'name', 'department_id', 'user_id'] : ['id', 'name', 'department_id']);
+            ->when($seesLinks && in_array($q['unlinked'] ?? null, ['true', '1'], true), fn (Builder $b) => $b->whereNull('user_id'))
+            ->get($seesLinks ? ['id', 'name', 'department_id', 'user_id'] : ['id', 'name', 'department_id']);
 
         return response()->json($rows);
     }
