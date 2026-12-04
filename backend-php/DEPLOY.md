@@ -132,8 +132,23 @@ accounts. It asks you to type the email again (a typo would send your reset
 codes to a stranger), then shows the database (driver / host / name) and asks
 **"Write to this database?"**: check it before answering yes. The password is
 asked twice at a hidden prompt and only its hash is saved; never put it in a
-command, a seeder or git. Run it on staging now, and again on production after
-the cutover (the databases are separate).
+command, a seeder or git. Admin passwords need **12 characters** at least (8 for
+everyone else). Run it on staging now, and again on production after the
+cutover (the databases are separate).
+
+Each of you needs that database's `DB_URL` on your own laptop. Pass it in
+person or through a password manager, never in a group chat or an email.
+
+Then log in once as admin and open **Review uploads** (`?status=pending`): an
+upload made before your account existed has no notification for you.
+
+| Admin | Staging | Production |
+|---|---|---|
+| 1 | [ ] | [ ] |
+| 2 | [ ] | [ ] |
+| 3 | [ ] | [ ] |
+| 4 | [ ] | [ ] |
+| 5 | [ ] | [ ] |
 
 A forgotten admin password:
 
@@ -159,6 +174,13 @@ refuses a password for an admin or for any account with an email.
   after that takes about a minute.
 - Logs: Render → **Logs**. Laravel writes to the log stream (`LOG_CHANNEL=stderr`).
 - Every push to `main` that touches `backend-php/` redeploys (Render's auto-deploy).
+- File size limits, from the outside in: Cloudflare takes requests up to 100 MB
+  (free plan); Apache's default `LimitRequestBody` is 1 GB; PHP takes
+  `upload_max_filesize=25M` and `post_max_size=26M` (the `Dockerfile`); then each
+  endpoint has its own, smaller one (imports 10 MB, exam papers and lecture
+  slides as in the contract). Raise the `Dockerfile` values first if an endpoint
+  ever needs more than 25 MB. A file over PHP's limit never reaches Laravel, so
+  the answer is a plain 413 or an empty-file 400 instead of the endpoint's message.
 
 ## Uploads: Supabase Storage
 
