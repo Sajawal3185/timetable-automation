@@ -19,7 +19,7 @@
       <label for="suEmail">NUML email</label>
       <input type="email" id="suEmail" autocomplete="email" autocapitalize="off" spellcheck="false"
         placeholder="name@numl.edu.pk" required>
-      <span class="hint">Your official email, ending in @numl.edu.pk.</span>
+      <span class="hint" id="suDomainHint">Your official email, ending in @numl.edu.pk.</span>
       <button type="submit">Continue</button>
       <p class="msg" id="suEmailMsg" role="alert"></p>
     </form>
@@ -39,7 +39,7 @@
       </select>
 
       <label for="suPassword">Password</label>
-      <input type="password" id="suPassword" autocomplete="new-password" placeholder="8 to 72 characters" required>
+      <input type="password" id="suPassword" autocomplete="new-password" placeholder="At least 8 characters" required>
 
       <label for="suPassword2">Confirm password</label>
       <input type="password" id="suPassword2" autocomplete="new-password" required>
@@ -68,8 +68,14 @@
       </div>
     </form>
 
-    <p class="hint">After signing up you are a teacher. Your department's coordinator links your account
-      to your classes; until then your timetable is empty. HODs and coordinators are set by the coordinator or an admin.</p>
+    <!-- Shown instead of the forms when the server has teacher signup closed (SIGNUP_STAFF_DOMAINS empty) -->
+    <p class="msg error" id="suClosed" role="alert" hidden>Teacher signup is closed for now. Ask an admin to
+      make your account, then log in.</p>
+
+    <p class="hint" id="suAfter">After signing up you are a teacher. Your classes show once your account is linked
+      to your teacher record: that happens on its own when your department's teacher list has your email;
+      otherwise your department's coordinator (or an admin) links it on their Department page. HODs are made by the coordinator or an admin,
+      and coordinators by an admin (or a coordinator handing over).</p>
     <p class="hint tt-students">Students: sign up in the <a href="../signup.html">Archive</a> instead.</p>
     <p class="demo-note" id="suDemo" hidden></p>
 
