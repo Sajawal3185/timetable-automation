@@ -22,7 +22,7 @@ use Throwable;
 
 /**
  * Lecture material archive (backend/app/routers/materials.py):
- *   POST   /api/lecture-materials                       upload (teacher / HOD / admin)
+ *   POST   /api/lecture-materials                       upload (student or admin; staff get 403)
  *   GET    /api/lecture-materials                       flat list, X-Total-Count
  *   GET    /api/lecture-materials/by-course/{courseId}  grouped: course -> instructor -> files
  *   GET    /api/lecture-materials/{id}
