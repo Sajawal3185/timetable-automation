@@ -212,6 +212,10 @@ console.log("3. The other pages: the bell in the nav bar");
   const css = [...d.querySelectorAll("style")].map((s) => s.textContent).join("");
   check(/@media \(max-width:480px\)\{\s*\.numl-bell-panel\{position:fixed;left:8px;right:8px/.test(css),
     "at 480 px and narrower the list is fixed to both screen edges");
+  // Eisha's review of #142: the phone rule must come after the general panel rule,
+  // or the general one (same specificity) puts back position:absolute and right:0.
+  check(css.indexOf("@media (max-width:480px)") > css.indexOf(".numl-bell-panel{position:absolute"),
+    "the phone rule comes after the general panel rule, so it wins");
   bell(d).click();
   check(/^\d+px$/.test(d.documentElement.style.getPropertyValue("--numl-bell-top")), "opening it measures where the bell ends (--numl-bell-top)");
 }
