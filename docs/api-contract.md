@@ -189,8 +189,8 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 - Students and admins upload (teachers don't upload here, decided 3 Dec). A **student's** upload starts as `status: "pending"`; an admin's is `approved` at once. Rows from before this feature are `approved`. Upload limit per account: 30 an hour for a student, 200 for an admin.
 - **One reviewer decides:** an admin. (HODs reviewed their department's uploads until 1 Dec; the Archive is now run by the admins, and HOD is a Timetable role.) `approve` makes it public; `reject` keeps it hidden with an optional `note`. The uploader gets a notification (`upload_approved` / `upload_rejected`, the note included). The reviewers get `upload_pending` when something is waiting (if that fails, the upload still succeeds and the error is logged). Two reviewers deciding at once: the second gets `409`.
 - **Who sees what:** lists and `by-course` show approved rows only. `?mine=true` lists your own uploads in every status (add `status=` to narrow it). `?status=pending` (or `rejected`) is the review queue, for admins; anyone else gets `403`. A pending or rejected item is a `404` for anyone except its uploader and its reviewers.
-- **Upload limit:** 30 uploads an hour for whoever is reviewed (students, unlinked teachers), 200 for other staff (`429` with `Retry-After`).
-- **File types for reviewed uploaders:** `.pdf .png .jpg .jpeg .docx` for papers, plus `.pptx` for lectures. Old `.doc` / `.ppt` (can carry macros), `.zip` and `.txt` are staff-only, since a reviewer has to download every file.
+- **Uploads made before 3 Dec by teachers and HODs** stay public: they list and download like any other row, `uploaded_by` says who uploaded each one, and an admin can delete one on request. Their uploaders can no longer open the Archive, and their old `upload_*` notifications are removed (migration `2026_12_03_000003`).
+- **File types for reviewed uploaders:** `.pdf .png .jpg .jpeg .docx` for papers, plus `.pptx` for lectures. Old `.doc` / `.ppt` (can carry macros), `.zip` and `.txt` are admin-only, since a reviewer has to download every file.
 
 **Upload checks** (exam papers and lecture materials): the extension must be allowed (`400 File type .xyz not allowed`), the file must not be empty (`400 Uploaded file is empty`) or over the size limit (`413`), and the file's real content must match its extension, so a text file renamed `.pdf` is refused with `400 File content does not look like a real .pdf file`. A `.txt` file is accepted if it has no NUL bytes, or if it starts with a UTF-16 BOM. Downloads are always sent as attachments, never shown in the page.
 
@@ -208,6 +208,8 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 | POST | `/api/lecture-materials/{id}/reject` | admin *(PHP)* | body `{note?}`, as for exam papers |
 
 ## 10. GPA / CGPA (`gpa.py`)
+
+*(PHP)* **Students and admins only, on purpose:** the GPA calculator is part of the Archive, so a teacher, HOD or coordinator gets `403`, even one who also studies (decided 3 Dec, #140). Staff who study need a student account.
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |

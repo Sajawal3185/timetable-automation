@@ -214,7 +214,8 @@ were never affected. See the contract's known trade-offs.
   after that takes about a minute.
 - Logs: Render → **Logs**. Laravel writes to the log stream (`LOG_CHANNEL=stderr`).
 - Every push to `main` that touches `backend-php/` redeploys (Render's auto-deploy).
-- **Before the first deploy with the NUML grading scale (#145)**, back up
+- **Before the first deploy with the NUML grading scale (#145), on staging and
+  again on production** (the migration runs on each), back up
   `grade_records` (Aiven → the database → Backups, or
   `mysqldump ... timetable_php grade_records`): its migration moves old A-, B-
   and C- grades to B+, C+ and D+ and can't be undone.
