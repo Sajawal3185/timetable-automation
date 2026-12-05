@@ -1,0 +1,16 @@
+{
+  "name": "frontend-tests",
+  "private": true,
+  "description": "Runs the real frontend pages in jsdom against a local PHP backend (see README.md)",
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module",
+  "scripts": {
+    "test": "node archive-auth.mjs",
+    "auth": "node archive-auth.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
+  }
+}
