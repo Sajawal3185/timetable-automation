@@ -7,7 +7,7 @@
   },
   "type": "module",
   "scripts": {
-    "test": "node archive-auth.mjs && node my-timetable.mjs && node timetable-auth.mjs && node department.mjs && node archive-alerts.mjs && node admin-students.mjs && node empty-rooms.mjs && node software.mjs && node gpa.mjs",
+    "test": "node archive-auth.mjs && node my-timetable.mjs && node timetable-auth.mjs && node department.mjs && node archive-alerts.mjs && node admin-students.mjs && node empty-rooms.mjs && node software.mjs && node gpa.mjs && node archive-uploads.mjs",
     "auth": "node archive-auth.mjs",
     "timetable": "node my-timetable.mjs",
     "tt-auth": "node timetable-auth.mjs",
@@ -16,7 +16,8 @@
     "students": "node admin-students.mjs",
     "rooms": "node empty-rooms.mjs",
     "software": "node software.mjs",
-    "gpa": "node gpa.mjs"
+    "gpa": "node gpa.mjs",
+    "uploads": "node archive-uploads.mjs"
   },
   "devDependencies": {
     "jsdom": "^24.1.3"
