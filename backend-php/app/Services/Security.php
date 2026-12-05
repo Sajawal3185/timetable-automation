@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Rules\MaxBytes;
+use App\Rules\NoNulByte;
+use App\Support\Roles;
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
 use Illuminate\Support\Facades\Log;
@@ -23,6 +26,28 @@ class Security
      * elsewhere, and the login limits slow guessing but don't stop it.
      */
     public const ADMIN_MIN_PASSWORD = 12;
+
+    /** Everyone else's passwords. */
+    public const MIN_PASSWORD = 8;
+
+    /**
+     * The one place that says how long a password must be for an account with this
+     * role (review of #132): 12+ for an admin, 8+ for anyone else. Used wherever a
+     * password can be set for an admin: POST /api/auth/users with role admin,
+     * reset-password, admin:create and admin:reset-password. (PUT
+     * /api/admin/users/{id} never sets an admin's password, and there is no
+     * change-password endpoint.)
+     */
+    public static function minPassword(?string $role): int
+    {
+        return $role === Roles::ADMIN ? self::ADMIN_MIN_PASSWORD : self::MIN_PASSWORD;
+    }
+
+    /** Validation rules for a new password of an account with this role. */
+    public static function passwordRules(?string $role): array
+    {
+        return ['required', 'string', 'min:'.self::minPassword($role), new MaxBytes, new NoNulByte];
+    }
 
     /** firebase/php-jwt refuses shorter HS256 keys; Python's settings check the same. */
     public const MIN_SECRET_BYTES = 32;

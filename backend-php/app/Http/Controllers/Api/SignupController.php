@@ -211,8 +211,8 @@ class SignupController extends Controller
         $code = EmailCodes::check($user->email, 'reset', $data['code']);
         // Checked only after the code, so this answer can't tell anyone which
         // accounts are admins. The code is not used up: try again with a longer one.
-        if ($user->role === Roles::ADMIN && mb_strlen($data['new_password']) < Security::ADMIN_MIN_PASSWORD) {
-            abort(422, 'An admin password needs at least '.Security::ADMIN_MIN_PASSWORD.' characters.');
+        if (mb_strlen($data['new_password']) < Security::minPassword($user->role)) {   // 12 for an admin
+            abort(422, 'An admin password needs at least '.Security::minPassword($user->role).' characters.');
         }
 
         DB::transaction(function () use ($user, $code, $data) {
