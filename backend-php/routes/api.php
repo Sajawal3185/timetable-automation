@@ -85,9 +85,9 @@ Route::prefix('exam-papers')->controller(ExamPaperController::class)->middleware
     Route::get('/{paperId}', 'show')->whereNumber('paperId');
     Route::get('/{paperId}/download', 'download')->whereNumber('paperId');
     Route::delete('/{paperId}', 'destroy')->whereNumber('paperId');
-    // HOD of the course's department or an admin (checked in UploadReview::decide)
-    Route::post('/{paperId}/approve', 'approve')->whereNumber('paperId')->middleware('role:'.Roles::list(Roles::ADMINS));
-    Route::post('/{paperId}/reject', 'reject')->whereNumber('paperId')->middleware('role:'.Roles::list(Roles::ADMINS));
+    // Admins only (the Archive is admin-run since 1 Dec; checked again in UploadReview::decide)
+    Route::post('/{paperId}/approve', 'approve')->whereNumber('paperId')->middleware('role:'.Roles::ADMIN);
+    Route::post('/{paperId}/reject', 'reject')->whereNumber('paperId')->middleware('role:'.Roles::ADMIN);
 });
 
 // --- health -------------------------------------------------------------------
@@ -102,9 +102,9 @@ Route::prefix('lecture-materials')->controller(LectureMaterialController::class)
     Route::get('/{materialId}', 'show')->whereNumber('materialId');
     Route::get('/{materialId}/download', 'download')->whereNumber('materialId');
     Route::delete('/{materialId}', 'destroy')->whereNumber('materialId');
-    // HOD of the course's department or an admin (checked in UploadReview::decide)
-    Route::post('/{materialId}/approve', 'approve')->whereNumber('materialId')->middleware('role:'.Roles::list(Roles::ADMINS));
-    Route::post('/{materialId}/reject', 'reject')->whereNumber('materialId')->middleware('role:'.Roles::list(Roles::ADMINS));
+    // Admins only (the Archive is admin-run since 1 Dec; checked again in UploadReview::decide)
+    Route::post('/{materialId}/approve', 'approve')->whereNumber('materialId')->middleware('role:'.Roles::ADMIN);
+    Route::post('/{materialId}/reject', 'reject')->whereNumber('materialId')->middleware('role:'.Roles::ADMIN);
 });
 
 // --- makeup classes (routers/makeup.py) --------------------------------------
