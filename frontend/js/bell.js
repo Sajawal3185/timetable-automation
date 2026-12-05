@@ -33,17 +33,17 @@
      An upload's notification keeps only the row's id, not whether it was a
      paper or a material, so uploadPage() reads that from the message. */
   const KINDS = {
-    schedule_changed: { label: "Timetable changed", page: "timetable" },
-    swap_requested: { label: "Class swap requested", page: "timetable" },
-    swap_approved: { label: "Class moved", page: "timetable" },
-    swap_rejected: { label: "Class swap rejected", page: "timetable" },
-    makeup_added: { label: "Makeup class", page: "timetable" },
+    schedule_changed: { label: "Timetable changed", page: "myTimetable" },
+    swap_requested: { label: "Class swap requested", page: "myTimetable" },
+    swap_approved: { label: "Class moved", page: "myTimetable" },
+    swap_rejected: { label: "Class swap rejected", page: "myTimetable" },
+    makeup_added: { label: "Makeup class", page: "myTimetable" },
     upload_approved: { label: "Your upload is public", page: "upload" },
     upload_rejected: { label: "Your upload was not approved", page: "upload" },
     upload_pending: { label: "Upload to review", page: "review" }
   };
   const OTHER = { label: "Notification" };   // a type added to the backend later
-  const LINK_TEXT = { timetable: "Open My Timetable", review: "Open the review page",
+  const LINK_TEXT = { myTimetable: "Open My Timetable", review: "Open the review page",
     papers: "Open Past Papers", lectures: "Open Lecture Slides" };
 
   /* The backend writes "Your exam paper "..." was approved" or "Your lecture
@@ -200,7 +200,7 @@
     const page = key && window.NUML.PAGES[key];
     if (!page) return null;
     if (key === "review" && !window.NUML.isAdmin(window.NUML.getUser())) return null;
-    if (key === "timetable" && window.NUML.isAdmin(window.NUML.getUser())) return null;
+    if (key === "myTimetable" && window.NUML.isAdmin(window.NUML.getUser())) return null;
     const a = el("a", "numl-link", LINK_TEXT[key]);
     a.href = page;
     return a;
