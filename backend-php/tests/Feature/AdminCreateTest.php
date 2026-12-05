@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\EmailCode;
 use App\Models\User;
+use App\Services\EmailCodes;
 use App\Services\EmailSender;
 use App\Services\Security;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\PendingCommand;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -129,6 +132,27 @@ class AdminCreateTest extends TestCase
         $this->assertSame(['First'], User::pluck('name')->all());
     }
 
+    public function test_the_prompt_refuses_11_characters_and_takes_12(): void
+    {
+        $this->create('a@gmail.com', 'A')->expectsQuestion(self::ASK_PASSWORD, 'eleven-char')
+            ->expectsOutputToContain('at least 12 characters')->assertExitCode(1);
+        $this->assertSame(0, User::count());
+
+        $this->create('a@gmail.com', 'A')->expectsQuestion(self::ASK_PASSWORD, 'twelve-chars')
+            ->expectsQuestion('Type it again', 'twelve-chars')->assertExitCode(0);
+        $this->postJson('/api/auth/login', ['identifier' => 'a@gmail.com', 'password' => 'twelve-chars'])->assertOk();
+    }
+
+    public function test_admin_create_writes_a_log_line_without_the_password(): void
+    {
+        Log::spy();
+        $this->create('a@gmail.com', 'A')->expectsQuestion(self::ASK_PASSWORD, self::PASSWORD)
+            ->expectsQuestion('Type it again', self::PASSWORD)->assertExitCode(0);
+
+        Log::shouldHaveReceived('info')->withArgs(fn ($msg, $ctx) => $msg === 'Admin created from the command line'
+            && $ctx === ['user_id' => User::sole()->id, 'email' => 'a@gmail.com'])->once();
+    }
+
     // ------------------------------------------------------------ admin:reset-password
 
     public function test_reset_password_sets_a_new_one_and_ends_old_sessions(): void
@@ -148,6 +172,41 @@ class AdminCreateTest extends TestCase
         $this->assertSame($tokenVersion + 1, (int) $admin->fresh()->token_version);
         $this->postJson('/api/auth/login', ['identifier' => 'sara@gmail.com', 'password' => 'brand-new-pass-1'])->assertOk();
         $this->withToken($old)->getJson('/api/auth/me')->assertUnauthorized();
+    }
+
+    public function test_reset_password_refuses_a_short_one_and_changes_nothing(): void
+    {
+        $admin = User::factory()->role('admin')->create(['identifier' => 'sara@gmail.com', 'email' => 'sara@gmail.com']);
+        $hash = $admin->password_hash;
+
+        $this->artisan('admin:reset-password', ['email' => 'sara@gmail.com'])
+            ->expectsConfirmation('Write to this database?', 'yes')
+            ->expectsQuestion(self::ASK_PASSWORD, 'eleven-char')
+            ->expectsOutputToContain('at least 12 characters')
+            ->assertExitCode(1);
+
+        $this->assertSame($hash, $admin->fresh()->password_hash);
+    }
+
+    public function test_reset_password_voids_an_unused_forgot_password_code(): void
+    {
+        $admin = User::factory()->role('admin')->create(['identifier' => 'sara@gmail.com', 'email' => 'sara@gmail.com']);
+        $code = EmailCodes::issue('sara@gmail.com', 'reset');   // asked for earlier, never used
+        EmailCodes::issue('sara@gmail.com', 'signup');          // another purpose: not touched
+        Log::spy();
+
+        $this->artisan('admin:reset-password', ['email' => 'sara@gmail.com'])
+            ->expectsConfirmation('Write to this database?', 'yes')
+            ->expectsQuestion(self::ASK_PASSWORD, 'brand-new-pass-1')
+            ->expectsQuestion('Type it again', 'brand-new-pass-1')
+            ->assertExitCode(0);
+
+        $this->assertSame(['signup'], EmailCode::pluck('purpose')->all());
+        $this->postJson('/api/auth/reset-password', ['identifier' => 'sara@gmail.com', 'code' => $code, 'new_password' => 'someone-elses-1'])
+            ->assertStatus(400);
+        $this->postJson('/api/auth/login', ['identifier' => 'sara@gmail.com', 'password' => 'brand-new-pass-1'])->assertOk();
+        Log::shouldHaveReceived('info')->withArgs(fn ($msg, $ctx) => $msg === 'Admin password reset from the command line'
+            && $ctx === ['user_id' => $admin->id])->once();
     }
 
     public function test_reset_password_is_for_admins_only(): void
