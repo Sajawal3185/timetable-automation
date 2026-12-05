@@ -61,7 +61,14 @@
     msg.className = "msg";
 
     if (!identifier || !password) {
-      showError(side === "admin" ? "Enter your email and your password" : "Enter your NUML email or ID and your password");
+      showError(side === "admin" ? "Enter your email and your password" : "Enter your NUML email and your password");
+      return;
+    }
+    // Students log in with their NUML email only, never a roll number or ID
+    // (team decision; Amna's review of #133). Any email goes to the server, so
+    // a teacher or admin who types theirs still gets the pointer to their page.
+    if (side === "student" && !identifier.includes("@")) {
+      showError("Log in with your NUML email (like numl-f24-26789@numls.edu.pk), not a roll number or ID.");
       return;
     }
 
@@ -98,7 +105,7 @@
     } catch (err) {
       if (tokenSet) putBack();
       showError(err.status === 401
-        ? (side === "admin" ? "Wrong email or password" : "Wrong email/ID or password")
+        ? "Wrong email or password"
         : err.status === 429 ? "Too many attempts. Try again in a minute." : "Something went wrong. Try again.");
     } finally {
       btn.disabled = false;
