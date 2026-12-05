@@ -367,18 +367,23 @@ class UploadReviewTest extends TestCase
         $this->assertSame('pending', $paper->fresh()->status);
     }
 
-    public function test_the_migration_drops_hods_old_review_notifications_only(): void
+    public function test_the_migration_keeps_review_notifications_for_admins_only(): void
     {
         $hod = $this->people['hod'];
         $admin = $this->people['admin'];
+        // A HOD who has been made a teacher since: their old notice would 404 as well.
+        $exHod = User::factory()->role('teacher')->create();
+        $retired = User::factory()->role('admin')->create(['is_active' => false]);
         Notification::create(['user_id' => $hod->id, 'type' => 'upload_pending', 'message' => 'old', 'related_id' => 1]);
         Notification::create(['user_id' => $hod->id, 'type' => 'swap_requested', 'message' => 'keep', 'related_id' => 2]);
+        Notification::create(['user_id' => $exHod->id, 'type' => 'upload_pending', 'message' => 'old', 'related_id' => 1]);
         Notification::create(['user_id' => $admin->id, 'type' => 'upload_pending', 'message' => 'keep', 'related_id' => 1]);
+        Notification::create(['user_id' => $retired->id, 'type' => 'upload_pending', 'message' => 'keep', 'related_id' => 1]);
 
         (require database_path('migrations/2026_12_01_000001_drop_hod_upload_review_notifications.php'))->up();
 
         $left = Notification::orderBy('id')->get()->map(fn ($n) => [$n->user_id, $n->type])->all();
-        $this->assertSame([[$hod->id, 'swap_requested'], [$admin->id, 'upload_pending']], $left);
+        $this->assertSame([[$hod->id, 'swap_requested'], [$admin->id, 'upload_pending'], [$retired->id, 'upload_pending']], $left);
     }
 
     public function test_no_active_admin_is_logged_and_the_upload_still_saves(): void
