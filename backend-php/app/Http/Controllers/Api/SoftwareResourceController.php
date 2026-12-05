@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\SoftwareItemResource;
 use App\Models\Course;
 use App\Models\SoftwareResource;
+use App\Support\Roles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -50,6 +51,7 @@ class SoftwareResourceController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        self::refuseUnlinkedTeacher($request);
         $data = $request->validate($this->rules(false));
         $this->checkCourse($data['course_id'] ?? null);
 
@@ -60,6 +62,7 @@ class SoftwareResourceController extends Controller
 
     public function update(Request $request, int $itemId): JsonResponse
     {
+        self::refuseUnlinkedTeacher($request);
         $data = $request->validate($this->rules(true));   // 422 before 404, like FastAPI
         $item = $this->findOrFail($itemId);
         $this->checkCourse($data['course_id'] ?? null);
@@ -69,11 +72,25 @@ class SoftwareResourceController extends Controller
         return response()->json($this->out($item->refresh()));
     }
 
-    public function destroy(int $itemId): Response
+    public function destroy(Request $request, int $itemId): Response
     {
+        self::refuseUnlinkedTeacher($request);
         $this->findOrFail($itemId)->delete();
 
         return response()->noContent();
+    }
+
+    /**
+     * A teacher who signed up themselves (#138) and isn't linked to a teacher record
+     * yet changes nothing here: nobody has vouched for them (as D2 holds their
+     * uploads for review). Linked teachers, HODs and admins may.
+     */
+    private static function refuseUnlinkedTeacher(Request $request): void
+    {
+        $user = $request->user();
+        if (Roles::of($user) === Roles::TEACHER && ! $user->teacher()->exists()) {
+            abort(403, 'Your account is not linked to a teacher record yet. Ask your coordinator or an admin to link it.');
+        }
     }
 
     private function findOrFail(int $id): SoftwareResource
