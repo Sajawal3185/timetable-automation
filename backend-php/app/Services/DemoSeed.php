@@ -85,11 +85,12 @@ final class DemoSeed
      * email only (Amna's review of #133), so the demo students need one; their
      * roll-number identifiers still work on the API for the older test scripts.
      * Filled in only where the account has no email and nobody else has it.
+     * Fatima Noor (se-9244331, no password yet) keeps none: she is the demo's
+     * account with no email, which only an admin can give a password.
      */
     public const STUDENT_EMAILS = [
         'se-9244330' => 'numl-f23-44330@numls.edu.pk',
         'cs-9255101' => 'numl-f24-55101@numls.edu.pk',
-        'se-9244331' => 'numl-f23-44331@numls.edu.pk',
     ];
 
     /**
