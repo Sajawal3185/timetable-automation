@@ -101,7 +101,7 @@ class TimetableImportTest extends TestCase
         $this->upload(['department_code' => 'ZZ'], 'se.xlsx', $xlsx)->assertStatus(422)
             ->assertExactJson(['detail' => 'department_code must be one of ["AI","CS","IT","SE"]']);
         $this->upload(['department_code' => 'SE'], 'x.docx', 'abc')->assertStatus(400)
-            ->assertExactJson(['detail' => 'Upload an .xlsx, .csv or .pdf file']);
+            ->assertExactJson(['detail' => 'Upload an .xlsx, .xls, .csv or .pdf file']);
         $this->upload(['department_code' => 'SE'], 'x.xlsx', '')->assertStatus(400)
             ->assertExactJson(['detail' => 'Uploaded file is empty']);
         $corrupt = $this->upload(['department_code' => 'SE'], 'x.xlsx', 'not really a workbook')->assertStatus(400);
