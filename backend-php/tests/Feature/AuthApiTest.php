@@ -99,7 +99,7 @@ class AuthApiTest extends TestCase
 
     public function test_login_for_disabled_account_is_401(): void
     {
-        $this->people['teacher']->update(['is_active' => false]);
+        $this->people['teacher']->forceFill(['is_active' => false])->save();
 
         $this->login('t-ali')->assertStatus(401)->assertExactJson(['detail' => 'Invalid credentials']);
     }

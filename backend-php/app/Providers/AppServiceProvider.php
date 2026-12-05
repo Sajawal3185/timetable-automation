@@ -17,6 +17,7 @@ use Dedoc\Scramble\Support\RouteInfo;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
@@ -65,6 +66,11 @@ class AppServiceProvider extends ServiceProvider
         // FastAPI sends the object or list itself; Laravel would wrap it in {"data": ...}.
         JsonResource::withoutWrapping();
 
+        // A key that isn't fillable (User::role, for one) throws in development and in
+        // the tests instead of vanishing, so a create([... 'role' => ...]) that would
+        // quietly make a student fails loudly (review of #152). Production only drops it.
+        Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
+
         // 'throttle:auth' on login and activate (not in the Python backend; added
         // in review). 10 tries a minute per account per address stops password
         // guessing; 300 a minute per address stops trying many accounts (high on
@@ -84,6 +90,12 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perHour(UploadReview::hourlyLimit($user))->by('uploads:'.($user?->id ?? ClientIp::of($request)));
         });
+
+        // Imports (the timetable and the department lists): reading a big PDF or
+        // workbook is the heaviest thing the server does. Per account; a check and a
+        // save are two requests, so 60 an hour is 30 uploads (review of #137).
+        RateLimiter::for('imports', fn (Request $request) => Limit::perHour(60)
+            ->by('imports:'.($request->user()?->id ?? ClientIp::of($request))));
 
         // Signup, verify, resend, forgot and reset: per address, on top of EmailCodes'
         // per-email limits (one code a minute, 5 wrong tries an hour). Generous, since

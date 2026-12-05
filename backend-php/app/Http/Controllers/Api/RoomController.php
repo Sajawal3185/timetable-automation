@@ -13,8 +13,10 @@ use App\Models\Department;
 use App\Models\Room;
 use App\Models\Section;
 use App\Models\Teacher;
+use App\Models\User;
 use App\Support\DayTime;
 use App\Support\Roles;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -23,19 +25,27 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 /**
  * Rooms and reference data (backend/app/routers/rooms.py). Every endpoint needs
- * a login; creating and changing rooms is for HODs and admins.
+ * a login. A room belongs to one department or is shared (department_id null):
+ * a HOD or coordinator creates and changes their own department's rooms, an
+ * admin every room, shared ones included.
  */
 class RoomController extends Controller
 {
     private const DUPLICATE_NAME = 'A room with this name already exists';
 
-    /** Rooms by name. Filters: min_capacity, building, search (part of the name). */
+    private const OWN_DEPARTMENT = "You can only manage your own department's rooms";
+
+    /**
+     * Rooms by name. Filters: min_capacity, building, search (part of the name),
+     * department_id (that department's rooms and the shared ones).
+     */
     public function index(Request $request): AnonymousResourceCollection
     {
         $q = $request->validate([
             'min_capacity' => ['nullable', 'integer', 'min:1'],
             'building' => ['nullable', 'string'],
             'search' => ['nullable', 'string'],
+            'department_id' => ['nullable', 'integer'],
             'skip' => ['sometimes', 'integer', 'min:0'],
             'limit' => ['sometimes', 'integer', 'min:1', 'max:500'],
         ]);
@@ -44,28 +54,41 @@ class RoomController extends Controller
             ->when($q['min_capacity'] ?? null, fn (Builder $b, $min) => $b->where('capacity', '>=', $min))
             ->when($q['building'] ?? null, fn (Builder $b, $building) => $b->where('building', $building))
             ->when($q['search'] ?? null, fn (Builder $b, $search) => $b->where('name', 'like', "%$search%"))
+            ->when($q['department_id'] ?? null, fn (Builder $b, $id) => $b->usableBy((int) $id))
             ->skip((int) ($q['skip'] ?? 0))->take((int) ($q['limit'] ?? 100))
             ->get();
 
         return RoomResource::collection($rooms);
     }
 
-    /** Rooms with no timetable entry overlapping [start, end) on that day; unknown capacity last. */
+    /**
+     * Rooms with no class overlapping [start, end) on that day: no timetable entry and
+     * no scheduled makeup class. Unknown capacity last. department_id: that
+     * department's rooms and the shared ones.
+     */
     public function empty(Request $request): AnonymousResourceCollection
     {
         $q = $request->validate([
-            'day' => ['required', 'string'],
+            'day' => ['required_without:date', 'nullable', 'string'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
             'start' => ['required', 'string'],
             'end' => ['required', 'string'],
             'min_capacity' => ['nullable', 'integer', 'min:1'],
+            'department_id' => ['nullable', 'integer'],
         ]);
 
-        $day = DayTime::normalizeDay($q['day']);
-        $start = DayTime::parseTime($q['start']);
-        $end = DayTime::parseTime($q['end']);
-        if ($day === null) {
+        $day = isset($q['day']) ? DayTime::normalizeDay($q['day']) : null;
+        $start = self::clockTime($q['start']);
+        $end = self::clockTime($q['end']);
+        if (isset($q['day']) && $day === null) {
             abort(422, 'Unrecognised day: '.DayTime::repr($q['day']));
         }
+        // The date asked about (review of #146): a dated makeup takes its room on
+        // that date only, an undated one every week. Without ?date=, the next such
+        // weekday from today in Pakistan (today counts), so a makeup booked for a
+        // later week doesn't hide a room that is free now.
+        $date = self::dateFor($q['date'] ?? null, $day);
+        $day = $date->format('l');
         if ($start === null || $end === null) {
             abort(422, 'start and end must look like HH:MM');
         }
@@ -79,7 +102,17 @@ class RoomController extends Controller
                 ->where('timetable_entries.day_of_week', $day)
                 ->where('timetable_entries.start_time', '<', $end)    // it starts before we end
                 ->where('timetable_entries.end_time', '>', $start))   // and ends after we start
+            // a makeup class booked there then takes it too, as in the makeup slot finder
+            ->whereNotExists(fn ($busy) => $busy->from('makeup_classes')
+                ->whereColumn('makeup_classes.room_id', 'rooms.id')
+                ->where('makeup_classes.status', 'scheduled')
+                ->where('makeup_classes.day_of_week', $day)
+                ->where(fn ($on) => $on->whereNull('makeup_classes.class_date')
+                    ->orWhereDate('makeup_classes.class_date', $date->toDateString()))
+                ->where('makeup_classes.start_time', '<', $end)
+                ->where('makeup_classes.end_time', '>', $start))
             ->when($q['min_capacity'] ?? null, fn (Builder $b, $min) => $b->where('capacity', '>=', $min))
+            ->when($q['department_id'] ?? null, fn (Builder $b, $id) => $b->usableBy((int) $id))
             // SQL sorts NULL first; a room of unknown size shouldn't top the list.
             ->orderByRaw('capacity IS NULL')->orderBy('capacity')->orderBy('name')
             ->get();
@@ -92,9 +125,15 @@ class RoomController extends Controller
         return new RoomResource($this->find($roomId));
     }
 
+    /** A HOD's or coordinator's room is their department's unless they say otherwise (and they can't). */
     public function store(StoreRoomRequest $request): JsonResponse
     {
         $data = $request->validated();
+        $user = $request->user();
+        if (! array_key_exists('department_id', $data)) {
+            $data['department_id'] = Roles::of($user) === Roles::ADMIN ? null : $user->department_id;
+        }
+        self::checkDepartment($user, $data['department_id']);
         if (Room::where('name', $data['name'])->exists()) {
             abort(409, self::DUPLICATE_NAME);
         }
@@ -113,6 +152,12 @@ class RoomController extends Controller
     {
         $room = $this->find($roomId);
         $data = $request->validated();
+        if (! Roles::managesDepartment($request->user(), $room->department_id)) {
+            abort(403, self::OWN_DEPARTMENT);
+        }
+        if (array_key_exists('department_id', $data)) {
+            self::checkDepartment($request->user(), $data['department_id']);
+        }
 
         if (array_key_exists('name', $data) && $data['name'] !== $room->name
             && Room::where('name', $data['name'])->exists()) {
@@ -189,8 +234,59 @@ class RoomController extends Controller
         return response()->json($rows);
     }
 
+    /**
+     * "07:00" or "7:00" -> "07:00:00": a 24-hour time, as the page's time picker sends
+     * it (and as FastAPI read it); null if it isn't one. Not DayTime::parseTime(),
+     * which reads a timetable sheet's "7:00" as 7 PM.
+     */
+    /**
+     * ?date= as given (its weekday must be ?day='s, if both are sent), or the next
+     * $day on or after today. 422 for a mismatch.
+     */
+    private static function dateFor(?string $given, ?string $day): CarbonImmutable
+    {
+        if ($given !== null) {
+            $date = CarbonImmutable::createFromFormat('!Y-m-d', $given, DayTime::LOCAL_TIMEZONE);
+            if ($day !== null && $date->format('l') !== $day) {
+                abort(422, "$given is a ".$date->format('l').", not a $day");
+            }
+
+            return $date;
+        }
+        $date = CarbonImmutable::now(DayTime::LOCAL_TIMEZONE)->startOfDay();
+        while ($date->format('l') !== $day) {
+            $date = $date->addDay();
+        }
+
+        return $date;
+    }
+
+    /**
+     * "07:00" or "7:00" (24-hour; seconds, if sent, are dropped: rooms are booked
+     * by the minute). 00:00 to 23:59, so the end of the day is "23:59", not "24:00".
+     */
+    private static function clockTime(string $text): ?string
+    {
+        if (! preg_match('/^\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*$/', $text, $m) || (int) $m[1] > 23 || (int) $m[2] > 59) {
+            return null;
+        }
+
+        return sprintf('%02d:%02d:00', (int) $m[1], (int) $m[2]);
+    }
+
     private function find(int $roomId): Room
     {
         return Room::find($roomId) ?? abort(404, 'Room not found');
+    }
+
+    /** The department exists, and the user may put a room in it (null = shared = admins only). */
+    private static function checkDepartment(User $user, ?int $departmentId): void
+    {
+        if ($departmentId !== null && ! Department::whereKey($departmentId)->exists()) {
+            abort(400, 'Department not found');
+        }
+        if (! Roles::managesDepartment($user, $departmentId)) {
+            abort(403, self::OWN_DEPARTMENT);
+        }
     }
 }

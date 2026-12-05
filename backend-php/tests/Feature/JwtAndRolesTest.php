@@ -64,7 +64,7 @@ class JwtAndRolesTest extends TestCase
         }
 
         $this->assertRefused(null, 'Not authenticated');
-        $user->update(['is_active' => false]);
+        $user->forceFill(['is_active' => false])->save();
         $this->assertRefused($good, 'User not found or inactive');
     }
 
@@ -88,7 +88,7 @@ class JwtAndRolesTest extends TestCase
     {
         // On MySQL the CHECK constraint refuses 'Admin' (CheckConstraintsTest);
         // SQLite has no such constraint, so Roles::of lowercases as well.
-        $this->assertSame('admin', Roles::of(new User(['role' => 'Admin'])));
+        $this->assertSame('admin', Roles::of((new User)->forceFill(['role' => 'Admin'])));
     }
 
     public function test_role_groups(): void
@@ -140,7 +140,7 @@ class JwtAndRolesTest extends TestCase
     {
         $user = User::factory()->create();
         $old = $this->tokenFor($user);
-        $user->update(['token_version' => 1]);   // what reset-password does
+        $user->forceFill(['token_version' => 1])->save();   // what reset-password does
 
         $this->withToken($old)->getJson('/api/_test/me')->assertStatus(401);
         $this->withToken($this->tokenFor($user->fresh()))->getJson('/api/_test/me')->assertOk();
@@ -171,7 +171,7 @@ class JwtAndRolesTest extends TestCase
     {
         $user = User::factory()->admin()->create();
         $token = $this->tokenFor($user);           // token says "admin"
-        $user->update(['role' => 'student']);      // an admin demoted them since
+        $user->forceFill(['role' => 'student'])->save();      // an admin demoted them since
 
         $this->withToken($token)->getJson('/api/_test/admins')->assertStatus(403);
     }

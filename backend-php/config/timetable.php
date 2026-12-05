@@ -61,16 +61,16 @@ return [
         // Student-only domains: an address here that fits no pattern is refused (400),
         // never made a teacher.
         'student_domains' => ['numls.edu.pk', 'numlit.edu.pk'],
-        // Domains whose emails sign up as a teacher. Empty since 30 Nov: signup is
-        // for students only (the Archive). Staff accounts are made by an admin
-        // (POST /api/auth/users). SIGNUP_STAFF_DOMAINS=numl.edu.pk on Render would
-        // reopen teacher self-signup without a code change. Careful: env() returns ''
-        // for a variable that is SET but empty, and then ignores the default. An
-        // empty SIGNUP_STAFF_DOMAINS on Render therefore means "no staff domains"
-        // (teacher signup off), whatever the default here says. To use the default,
-        // delete the variable on Render instead of clearing its value.
+        // Domains whose emails sign up as a teacher (decided 3 Dec: teachers use their
+        // NUML email and are teachers at once, no approval step; the Timetable's
+        // signup page). A coordinator or admin then links them to their teacher
+        // record, unless the coordinator's teachers list already has that email.
+        // SIGNUP_STAFF_DOMAINS= (empty) on Render closes teacher signup again.
+        // Careful: env() returns '' for a variable that is SET but empty and then
+        // ignores the default below, so for the numl.edu.pk default the variable
+        // must not exist on Render at all (delete it; don't just clear its value).
         'staff_domains' => array_values(array_filter(array_map('trim',
-            explode(',', strtolower((string) env('SIGNUP_STAFF_DOMAINS', '')))))),
+            explode(',', strtolower((string) env('SIGNUP_STAFF_DOMAINS', 'numl.edu.pk')))))),
 
         // signup, verify-email, resend-code, forgot-password and reset-password
         // share this many requests a minute per client address (throttle:email-codes).
