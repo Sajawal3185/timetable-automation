@@ -7,8 +7,9 @@
   },
   "type": "module",
   "scripts": {
-    "test": "node archive-auth.mjs",
-    "auth": "node archive-auth.mjs"
+    "test": "node archive-auth.mjs && node my-timetable.mjs",
+    "auth": "node archive-auth.mjs",
+    "timetable": "node my-timetable.mjs"
   },
   "devDependencies": {
     "jsdom": "^24.1.3"
