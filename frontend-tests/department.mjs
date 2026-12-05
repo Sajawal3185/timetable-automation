@@ -311,6 +311,7 @@ console.log("4. The coordinator hands over and becomes a teacher");
   buttonIn(rowOf(d, "dpStaffTable", "Dr. Ahmed Raza"), "Hand over coordinator").click();
   await sleep(800);
   check(/Make Dr\. Ahmed Raza the coordinator of SE\?/.test(asked) && /You will become a teacher/.test(asked), "the confirm names them and says you become a teacher");
+  check(/Only the new coordinator or an admin can make you coordinator again\./.test(asked), "and who can undo it (review of #141)");
   const still = await (await fetch(API + "/api/auth/me", { headers: { Authorization: "Bearer " + coordinator.token } })).json();
   check(still.role === "coordinator" && $(d, "dpNotice").hidden && !!rowOf(d, "dpStaffTable", "Dr. Ahmed Raza"), "Cancel changes nothing");
   w.confirm = () => true;
