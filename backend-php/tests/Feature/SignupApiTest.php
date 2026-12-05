@@ -355,6 +355,20 @@ class SignupApiTest extends TestCase
             ->assertStatus(400);
     }
 
+    public function test_an_admins_new_password_needs_12_characters(): void
+    {
+        User::factory()->role('admin')->create(['identifier' => 'boss@gmail.com', 'email' => 'boss@gmail.com']);
+        $this->postJson('/api/auth/forgot-password', ['identifier' => 'boss@gmail.com'])->assertStatus(202);
+        $code = $this->lastCode('boss@gmail.com');
+        $body = ['identifier' => 'boss@gmail.com', 'code' => $code];
+
+        $this->postJson('/api/auth/reset-password', [...$body, 'new_password' => 'eleven-char'])   // 11: fine for anyone else
+            ->assertStatus(422)->assertExactJson(['detail' => 'An admin password needs at least 12 characters.']);
+        $this->postJson('/api/auth/reset-password', [...$body, 'new_password' => 'twelve-chars'])   // the code still works
+            ->assertOk();
+        $this->login('boss@gmail.com', 'twelve-chars')->assertOk();
+    }
+
     public function test_reset_with_a_wrong_code_or_unknown_account_is_refused(): void
     {
         $this->member();

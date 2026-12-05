@@ -52,7 +52,11 @@ New formats are one line in `config/timetable.php` (`signup.student_patterns`). 
 | POST | `/api/auth/verify-email` | `{email, code}` | `200 {token, user}`, like login | `400` wrong code or the signup expired, `409` the email has an account, `429` too many tries |
 | POST | `/api/auth/resend-code` | `{email}` | `202` | `400` no open signup, `429` within a minute |
 | POST | `/api/auth/forgot-password` | `{identifier}` (ID or email) | always `202 {detail}`, so it can't reveal which accounts exist | |
-| POST | `/api/auth/reset-password` | `{identifier, code, new_password}` | `200 {detail}`; every older token stops working | `400` wrong code or unknown account (same message), `429` too many tries |
+| POST | `/api/auth/reset-password` | `{identifier, code, new_password}` | `200 {detail}`; every older token stops working | `400` wrong code or unknown account (same message), `422` an admin's new password is under 12 characters (checked only after the code, so it reveals nothing; the code still works), `429` too many tries |
+
+**Admin passwords are 12 characters at least, everyone else's 8** (`Security::minPassword`, one place). That covers every way an admin password is set: `POST /api/auth/users` with `role: admin`, reset-password, `admin:create` and `admin:reset-password`. `PUT /api/admin/users/{id}` never sets an admin's password, and there is no change-password endpoint. **Not covered:** making an existing account an admin (`PUT /api/admin/users/{id}` `{role: "admin"}`) keeps its old password, which may be 8 to 11 characters; a hash can't be measured. Whoever is promoted should set a new one with Forgot password.
+
+**Known trade-off (admins):** the login limit of 30 tries a minute per account counts tries from any address, so someone who knows an admin's email can keep that admin throttled out by sending wrong passwords from 3 or more addresses (each address alone stops at 10 a minute, and a refused try doesn't count towards the account). `admin:reset-password` doesn't end it, because the limit counts tries, not passwords. Restarting the service on Render clears the counters (they are in its file cache), and the other admins are never affected (DEPLOY.md).
 
 User object: `{id, name, role, identifier, department_id, section_id, teacher_id}`. `department_id`, `section_id` and `teacher_id` are `null` when they do not apply; `teacher_id` is the `Teacher` row linked to this account, used to load a teacher's own timetable.
 
