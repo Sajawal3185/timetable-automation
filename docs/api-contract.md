@@ -199,7 +199,7 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/gpa/grade-scale` | student, admin | `{grade_points: {"A": 4.0, ...}, excluded_grades: [...]}` |
+| GET | `/api/gpa/grade-scale` | student, admin | `{grade_points: {"A+": 4.0, "A": 4.0, "B+": 3.5, "B": 3.0, "C+": 2.5, "C": 2.0, "D+": 1.5, "D": 1.0, "F": 0.0}, excluded_grades: ["AUD", "I", "NC", "P", "W"]}`. *(PHP, 3 Dec)* NUML's scale (Fall 2021 onwards), the lower end of each range, as on the Archive's GPA page; any other grade (A-, B- ...) is a `422` whose message lists the allowed grades in scale order (A+ down to F, then W, I, P, NC, AUD). Students admitted before Fall 2021 were graded on an older NUML scale that the Archive does not have: their GPA here can differ from their transcript. Saved records with an old-scale grade were moved to the NUML grade whose range holds their points (A- to B+, B- to C+, C- to D+; migration `2026_12_04_000002`), so such a student's GPA can be a little lower than before |
 | POST | `/api/gpa/calculate` | student, admin | nothing is saved (see below) |
 | GET | `/api/gpa/records` | student, admin (own records) | the logged-in student's saved grades |
 | POST | `/api/gpa/records` | student, admin (own records) | body `{term, course_code, course_title?, credit_hours, grade}`; 409 if that course is already saved for that term |

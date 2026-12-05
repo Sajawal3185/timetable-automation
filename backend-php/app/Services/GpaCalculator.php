@@ -10,16 +10,21 @@ use InvalidArgumentException;
 /**
  * Port of backend/app/services/gpa_calculator.py: pure functions, no database, no HTTP.
  * Python's ValueError becomes InvalidArgumentException (the controller turns it into a 422).
- * Edit ONLY GRADE_POINTS if the university scale changes, exactly as in Python.
+ * Edit ONLY GRADE_POINTS if the university scale changes.
+ *
+ * NUML's scale for students admitted in Fall 2021 and later (decided 3 Dec; it
+ * was a generic A- / B- scale ported from Python, which NUML does not use and
+ * which the Archive's GPA page never offered). B+ to D+ cover a range on the
+ * transcript (B+ 3.50-3.99); like the GPA page, the lower end is used.
  */
 final class GpaCalculator
 {
     public const GRADE_POINTS = [
-        'A' => 4.00, 'A-' => 3.67,
-        'B+' => 3.33, 'B' => 3.00, 'B-' => 2.67,
-        'C+' => 2.33, 'C' => 2.00, 'C-' => 1.67,
-        'D+' => 1.33, 'D' => 1.00,
-        'F' => 0.00,
+        'A+' => 4.00, 'A' => 4.00,      // 90 and above, 80-89
+        'B+' => 3.50, 'B' => 3.00,      // 75-79, 70-74
+        'C+' => 2.50, 'C' => 2.00,      // 65-69, 60-64
+        'D+' => 1.50, 'D' => 1.00,      // 55-59, 50-54
+        'F' => 0.00,                    // below 50
     ];
 
     /** Grades with no points that are left out of GPA (withdrawn, incomplete, pass). */
@@ -33,12 +38,9 @@ final class GpaCalculator
             return $g;
         }
 
-        // Same text as Python: sorted(GRADE_POINTS) + sorted(EXCLUDED_GRADES), printed as a list.
-        $scale = array_keys(self::GRADE_POINTS);
-        $excluded = self::EXCLUDED_GRADES;
-        sort($scale, SORT_STRING);
-        sort($excluded, SORT_STRING);
-        $allowed = '['.implode(', ', array_map(fn ($x) => "'$x'", [...$scale, ...$excluded])).']';
+        // The scale in its own order (A+ down to F), then the excluded ones, as the
+        // contract lists them (review of #145; Python sorted them alphabetically).
+        $allowed = '['.implode(', ', array_map(fn ($x) => "'$x'", [...array_keys(self::GRADE_POINTS), ...self::EXCLUDED_GRADES])).']';
 
         throw new InvalidArgumentException('Unknown grade: '."'".($grade ?? '')."'".". Allowed: $allowed");
     }
