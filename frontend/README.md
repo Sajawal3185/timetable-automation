@@ -40,6 +40,17 @@ server returns; a wrong-side login's token is thrown away. The role comes from
 the database, so the second page is for clarity, not security. Admin accounts
 are made with `php artisan admin:create` (backend-php/DEPLOY.md).
 
+### Notifications in the Archive
+
+Every page a student or admin logs in to has a bell (`js/bell.js`, after
+`common.js` and `api.js`): on the dashboards it sits in their own header
+(`<div id="numlBellSlot">`), on the other pages in the nav bar before the name.
+Students hear about their section's swaps and makeup classes and about their
+uploads; admins about uploads waiting for review. It asks
+`/api/notifications/unread-count` every 15 seconds while the tab is visible and
+loads the list only when it is opened, like the Timetable's bell. Mock mode has
+no notifications, so no bell.
+
 ## Timetable pages and who may open them
 
 The Timetable is for **staff** (teachers, HODs, coordinators, admins).

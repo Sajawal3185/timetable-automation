@@ -11,6 +11,7 @@ from #86.)
 | `my-timetable.mjs` | My Timetable: a student's section week with the Archive login only (names resolved, days in order, today marked, the Today box), another section's student, teachers and admins pointed to the Timetable app, the dashboard links, mock mode. Makeup checks with `WITH_MAKEUPS=1`: this week's in the grid, last week's left out, a later one under Upcoming makeups. A stubbed makeup list checks that one earlier this week stays in the grid, the week before is left out, and Saturday/Sunday show only when they have a class or are today. The role from `/api/auth/me` wins over the saved one. Also: a student gets 403 on every timetable/makeup/swap write and on another section's timetable and makeups, and `/api/teachers` gives them only id, name, department |
 | `timetable-auth.mjs` | The Timetable is staff-only: its login (forgot and teacher signup links, students pointed to the Archive), teacher signup end to end (student and other emails refused in the page, NUML email makes an unlinked teacher, a taken email, missing department, short and too-long (bytes) passwords, resend after the minute, 5 wrong codes locking it, and closed signup: forms and the login link hidden, domains from `signup-options`, an older server's 400 shown as closed, with stubbed answers), a coordinator's nav and approvals (their own department's swap shown and approved from the page; another department's coordinator sees none and gets 403 on approve and reject), staff log in on the Timetable only, a student (or an old student session on any Timetable page) is handed to the Archive's My Timetable with the exact same token, `tt-api.js` answers (an empty or non-JSON 2xx is an error, 204 is not; Laravel and FastAPI error shapes; timeout; no network; no Authorization on public calls), the teacher's week still works, staff forgot password end to end (an admin), a staff ID with no email gets the same answer and no code, lock vs per-address limit, mock mode (and its coordinator account). Section 5 waits a minute for the resend |
 | `department.mjs` | My Department: a coordinator's staff (linking a teacher record, one HOD at a time), a sections list and a timetable checked then saved, a room added and edited (shared rooms read-only), an event added and deleted; a HOD without the Staff tab; an admin's department picker; a check that answers after the file, kind or department changed opens nothing; an admin editing a shared room, giving it to a department and making it shared again, and adding, editing and deleting a university-wide event; a coordinator handing over and then refused as a teacher. Needs the backend PRs #136, #137 and #138 (and the same fresh database: run each script on its own fresh copy) |
+| `archive-alerts.mjs` | The Archive's bell: an admin told an upload waits (on the admin dashboard, with a link to the review page), a student told it was approved (a link to Past Papers), about a makeup class and a swap request for their section (links to My Timetable), mark one read, mark all read, Escape and a click elsewhere close it (focus back on the bell), one error line for repeated failures, no request while the tab is hidden, one poll after 15 s (it waits 16 s), a failed check shown on the bell, logout stopping it, the bell in the nav bar of the other pages (lecture and review pages too), none in mock mode |
 
 ## Run them
 
@@ -71,10 +72,16 @@ admin password that section 7 logs in with), so run a script whole, never one se
 
    ```bash
    npm install
-   npm test                                  # both scripts
+   npm run auth                              # one script; then a fresh database (step 1) before the next
+   npm run alerts                            # and so on: one `npm run` per script (package.json)
    TZ=UTC WITH_MAKEUPS=1 npm run timetable   # My Timetable with the makeup checks
    npm run tt-auth                           # the Timetable's staff login and forgot password
    ```
+
+   `npm test` runs every script one after another on the **same** database.
+   That breaks the fresh-database rule above (for one, `archive-auth.mjs` changes
+   the admin's password that later scripts log in with), so use it only as a
+   quick look, never as the result you report.
 
 Each script prints `ok` or `FAIL` per check and ends with `ALL PASSED` or
 `N FAILED` (exit code 1).
