@@ -212,10 +212,22 @@
     pagination.append(previousButton, pageInfo, nextButton);
   }
 
+  /* The API gives at most 300 tools per request (300 is the backend's limit), so
+     ask page by page until a page comes back short. Today there are 60. */
+  const PAGE = 300;
+  async function loadAll() {
+    const all = [];
+    for (let skip = 0; ; skip += PAGE) {
+      const page = await NUML.api(`/api/software-resources?limit=${PAGE}&skip=${skip}`);
+      all.push(...page);
+      if (page.length < PAGE) return all;
+    }
+  }
+
   async function load() {
     count.textContent = "Loading tools…";
     try {
-      resources = (await NUML.api("/api/software-resources?limit=300")).map(toView);
+      resources = (await loadAll()).map(toView);
     } catch (err) {
       count.textContent = "";
       resourceList.replaceChildren();
@@ -281,12 +293,21 @@
     await load();
   }
 
+  /* The whole link is parsed, not just its start (the form is novalidate): an
+     http(s) link with a host and no spaces. The backend checks it again. */
+  function isWebLink(value) {
+    if (/\s/.test(value)) return false;
+    let url;
+    try { url = new URL(value); } catch { return false; }
+    return (url.protocol === "http:" || url.protocol === "https:") && url.hostname !== "";
+  }
+
   async function save(event) {
     event.preventDefault();
     const name = $("rfName").value.trim();
     const link = $("rfLink").value.trim();
     if (!name) { say("Enter the tool's name.", "error"); $("rfName").focus(); return; }
-    if (!/^https?:\/\/[^\s/]+/i.test(link)) { say("The download link must start with http:// or https://.", "error"); $("rfLink").focus(); return; }
+    if (!isWebLink(link)) { say("Enter a full web link that starts with http:// or https://, like https://example.org/download.", "error"); $("rfLink").focus(); return; }
 
     const orNull = (value) => (value.trim() === "" ? null : value.trim());
     const body = {
