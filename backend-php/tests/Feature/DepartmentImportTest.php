@@ -69,7 +69,7 @@ class DepartmentImportTest extends TestCase
     {
         $this->asCoordinator();
 
-        $this->send('rooms', 'abc', name: 'x.docx')->assertStatus(400)->assertExactJson(['detail' => 'Upload an .xlsx, .csv or .pdf file']);
+        $this->send('rooms', 'abc', name: 'x.docx')->assertStatus(400)->assertExactJson(['detail' => 'Upload an .xlsx, .xls, .csv or .pdf file']);
         $this->send('rooms', '', name: 'x.csv')->assertStatus(400)->assertExactJson(['detail' => 'Uploaded file is empty']);
         $this->send('rooms', 'not a workbook', name: 'x.xlsx')->assertStatus(400);
         $this->send('rooms', "a,b\n1,2\n", ['dry_run' => 'maybe'])->assertStatus(422);
