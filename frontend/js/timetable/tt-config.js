@@ -5,8 +5,12 @@
    API_BASE
      ""                      -> MOCK MODE. Requests are answered by tt-mock.js
                                 from the JSON files in frontend/mock/db/.
-     "http://localhost:8000" -> REAL MODE. Every request goes to the FastAPI
-                                backend with "Authorization: Bearer <token>".
+     "http://localhost:8000" -> REAL MODE. Every request goes to the backend
+                                with "Authorization: Bearer <token>".
+   Forgot password needs the real backend (it sends an email).
+
+   The Timetable is for STAFF: teachers, HODs and admins. A student who logs
+   in here is handed to the Archive's My Timetable with the same login.
 
    ========================================================================== */
 
@@ -19,13 +23,26 @@ window.TT_CONFIG = Object.freeze({
     TOKEN_KEY: "ttAuthToken",
 
     MIN_PASSWORD: 8,
+    MAX_PASSWORD: 72,   // bytes: bcrypt's limit, which the backend enforces
     POLL_MS: 15000,
     TERM: "Fall 2026",
+
+    // Forgot password: the backend's EmailCodes rules (the backend checks them again).
+    AUTH: Object.freeze({
+        CODE_LENGTH: 6,
+        RESEND_SECONDS: 60,
+        // The exact detail of a 5-wrong-codes lock (EmailCodes::TOO_MANY); the
+        // per-address limit says "Too Many Attempts." and is not a lock.
+        LOCK_DETAIL: "Too many attempts. Try again later."
+    }),
 
     // File names of the timetable pages.
     PAGES: Object.freeze({
         archive: "../index.html",
+        // A student's timetable lives in the Archive (same login, no second one).
+        archiveTimetable: "../my-timetable.html",
         login: "timetable-login.html",
+        forgot: "forgot-password.html",
         timetable: "timetable.html",
         swaps: "swaps.html",
         approvals: "swap-approvals.html",
@@ -33,9 +50,8 @@ window.TT_CONFIG = Object.freeze({
         admin: "admin.html"
     }),
 
-    // Where each role lands after login.
+    // Where each role lands after login. No student: they go to the Archive.
     START_PAGE: Object.freeze({
-        student: "timetable.html",
         teacher: "timetable.html",
         hod: "swap-approvals.html",
         admin: "admin.html"

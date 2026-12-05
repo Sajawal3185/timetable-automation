@@ -17,7 +17,7 @@ mock login hashes passwords with `crypto.subtle`, which browsers only allow on
 |---|---|---|
 | Pages | `html/*.html` | `html/timetable/*.html` |
 | Scripts | `js/common.js` + page scripts | `js/timetable/*.js` (never loads `common.js`) |
-| Login | students: NUML email only (never a roll number or ID); admins: their own page | roll number / staff ID (`identifier`) + password |
+| Login | students: NUML email only (never a roll number or ID); admins: their own page | staff only: email or staff ID (`identifier`) + password; students are handed to the Archive's login |
 | Browser storage | `numlToken` + `numlUser` | `ttAuthToken` (the JWT only, no profile) |
 
 The landing page (`index.html`) and the Archive dashboard each have one link to
@@ -42,10 +42,16 @@ are made with `php artisan admin:create` (backend-php/DEPLOY.md).
 
 ## Timetable pages and who may open them
 
+The Timetable is for **staff** (teachers, HODs, admins). There is no signup:
+an admin makes staff accounts. A student who logs in here, or opens any
+Timetable page with an old session, is **handed to the Archive's My
+Timetable** with the same token (`TTApi.studentToArchive`): no second login.
+
 | Page | student | teacher | hod | admin |
 |---|:-:|:-:|:-:|:-:|
-| `timetable-login.html` | public | public | public | public |
-| `timetable.html` (week, Mon to Sun) | start | start | yes | no |
+| `timetable-login.html` | handed to the Archive | public | public | public |
+| `forgot-password.html` (code by email; staff with an email) | Archive's own page | public | public | public |
+| `timetable.html` (week, Mon to Sun) | handed to the Archive | start | yes | no |
 | `swaps.html` (request a swap) | no | yes | no (API is teacher-only) | no |
 | `swap-approvals.html` (approve/reject) | no | no | start | yes |
 | `makeup.html` (find slots, book) | no | yes | yes | no |
