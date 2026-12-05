@@ -167,6 +167,13 @@ console.log("4. Forgot password for staff");
   for (let i = 0; i < 100 && $(d, "fpResetStep").hidden && /^(Sending…)?$/.test(text(d, "fpIdMsg")); i++) await sleep(100);
   check(!$(d, "fpResetStep").hidden, "code + new password step: " + text(d, "fpIdMsg"));
   $(d, "fpCode").value = lastCode(ADMIN);
+  // An admin needs 12 characters (#132): the page doesn't know the role, the server's 422 says it.
+  $(d, "fpPassword").value = "eleven-char"; $(d, "fpPassword2").value = "eleven-char";
+  submit(w, $(d, "fpResetStep"));
+  for (let i = 0; i < 100 && !/error/.test($(d, "fpResetMsg").className); i++) await sleep(100);
+  check(/at least 12 characters/.test(text(d, "fpResetMsg")) && $(d, "fpDone").hidden,
+    "an admin's 11-character password is refused with the server's reason: " + text(d, "fpResetMsg"));
+  $(d, "fpResetMsg").className = "msg";   // the same code still works
   $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
   submit(w, $(d, "fpResetStep"));
   for (let i = 0; i < 100 && $(d, "fpDone").hidden && !/error/.test($(d, "fpResetMsg").className); i++) await sleep(100);
@@ -376,6 +383,20 @@ console.log("7. Lock vs per-address limit, and the 429 wording");
   check(!T.isLockout({ status: 429, detail: "Too Many Attempts.", retryAfter: null }), "the per-address limit is not");
   const m = w.TTApi.describe(429, "Too Many Attempts.", 30);
   check(/Too many requests from your network\. Try again in 30 seconds\./.test(m), "per-address 429 wording: " + m);
+  check(/Try again in 1 second\./.test(w.TTApi.describe(429, "Too Many Attempts.", 1)), "  and '1 second', not '1 seconds'");
+}
+
+console.log("5b. Logging out after a reset ends the Archive session only if it is the same one (review of #135)");
+{
+  const { w } = await open("timetable/forgot-password.html");
+  const ls = w.localStorage;
+  ls.setItem("ttAuthToken", "token-of-a"); ls.setItem("numlToken", "token-of-b"); ls.setItem("numlUser", '{"role":"student"}');
+  w.TTAuth.loggedOut();
+  check(!ls.getItem("ttAuthToken") && ls.getItem("numlToken") === "token-of-b" && !!ls.getItem("numlUser"),
+    "someone else's Archive login on a shared computer stays");
+  ls.setItem("ttAuthToken", "token-of-a"); ls.setItem("numlToken", "token-of-a");
+  w.TTAuth.loggedOut();
+  check(!ls.getItem("ttAuthToken") && !ls.getItem("numlToken") && !ls.getItem("numlUser"), "the same session is ended on both sides");
 }
 
 console.log("8. Mock mode: signup and forgot password say they need the backend");
