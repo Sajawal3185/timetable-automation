@@ -74,6 +74,9 @@ class MakeupController extends Controller
             abort(404, 'Section, teacher, course, or room not found');
         }
         self::checkBooksFor($request->user(), $teacher);
+        if (! $room->isUsableBy($section->department_id)) {
+            abort(409, "That room belongs to another department; use one of the section's department's rooms or a shared one");
+        }
 
         if ($unsuitable = SchedulerRules::roomSuitability($section->student_count, $room->capacity, $course->is_lab, $room->room_type)) {
             abort(409, $unsuitable[0]['message']);
