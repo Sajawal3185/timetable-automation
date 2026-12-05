@@ -167,6 +167,15 @@ rotate the production database password** (Aiven → the service → Users →
 Reset password), then update `DB_URL` on Render; the five laptop copies stop
 working. The same for staging once its five admins exist.
 
+**Rotation has an owner and a deadline** (review of #132): **Sajawal Aslam**
+rotates both passwords, staging and production, on the day the fifth admin is
+made on that database, and in any case **before the production cutover**, and
+ticks the "DB password rotated" row below. Rotation happens on that date even if
+someone hasn't made their admin yet: the owner then runs `php artisan
+admin:create` for them with their personal email and a temporary password, and
+they set their own with **Forgot password** (the code goes to their email). The
+`DB_URL` is never sent to them again after rotation.
+
 Then log in once as admin and open **Review uploads** (`?status=pending`): an
 upload made before your account existed has no notification for you.
 
@@ -177,6 +186,7 @@ upload made before your account existed has no notification for you.
 | 3 | [ ] | [ ] |
 | 4 | [ ] | [ ] |
 | 5 | [ ] | [ ] |
+| DB password rotated (Sajawal Aslam, by cutover) | [ ] | [ ] |
 
 A forgotten admin password:
 
