@@ -541,8 +541,9 @@ class SignupApiTest extends TestCase
             }
         };
 
-        $this->assertSame(['' => 120, '0' => 120, 'abc' => 120, '-5' => 1, '200' => 200],
-            array_combine(['', '0', 'abc', '-5', '200'], array_map($limitWith, ['', '0', 'abc', '-5', '200'])));
+        $values = ['', '0', 'abc', '-5', '-1', '1', '200'];   // only a whole number above 0 counts (review of #128)
+        $this->assertSame(['' => 120, '0' => 120, 'abc' => 120, '-5' => 120, '-1' => 120, '1' => 1, '200' => 200],
+            array_combine($values, array_map($limitWith, $values)));
     }
 
     public function test_cors_exposes_retry_after(): void
