@@ -22,8 +22,12 @@
 
   const steps = { id: $("fpIdStep"), reset: $("fpResetStep"), done: $("fpDone") };
 
-  // From the admin login: back to it, and no student signup link.
-  if (new URLSearchParams(window.location.search).get("for") === "admin") {
+  // From the admin login: back to it, no student signup link, and the admin
+  // minimum of 12 characters (#132; the server checks it too).
+  const forAdmin = new URLSearchParams(window.location.search).get("for") === "admin";
+  const minPassword = forAdmin ? R.ADMIN_MIN_PASSWORD : R.MIN_PASSWORD;
+  $("fpPassword").placeholder = minPassword + " to " + R.MAX_PASSWORD + " characters";
+  if (forAdmin) {
     document.querySelectorAll("[data-login-link]").forEach((a) => { a.href = NUML.PAGES.adminLogin; });
     $("fpSignup").hidden = true;
     $("fpIdLabel").textContent = "Email";
@@ -120,7 +124,7 @@
       $("fpCode").focus();
       return;
     }
-    const pwProblem = S.passwordError($("fpPassword").value, $("fpPassword2").value);
+    const pwProblem = S.passwordError($("fpPassword").value, $("fpPassword2").value, minPassword);
     if (pwProblem) { S.show(msg, pwProblem, true); $("fpPassword").focus(); return; }
 
     const btn = $("fpResetBtn");

@@ -68,11 +68,18 @@
 
   /* After a password reset: every old session ended on the server, so forget
      them here too, on both sides (one account, so the Archive's may be the same). */
+  /* Forgets the Timetable session, and the Archive's only if it is the SAME
+     session (the login hands over the exact token). On a shared computer the
+     Archive may hold someone else's login, which this must not end
+     (review of #135). */
   function loggedOut() {
+    const token = window.TTApi.getToken();
     window.TTApi.clearToken();
     try {
-      localStorage.removeItem("numlToken");
-      localStorage.removeItem("numlUser");
+      if (token && localStorage.getItem("numlToken") === token) {
+        localStorage.removeItem("numlToken");
+        localStorage.removeItem("numlUser");
+      }
     } catch (e) { /* nothing stored then */ }
   }
 

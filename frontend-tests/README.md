@@ -27,6 +27,7 @@ admin password that section 7 logs in with), so run a script whole, never one se
    export DB_URL= DB_SSL_CA= DB_CONNECTION=sqlite DB_DATABASE=/tmp/fe-test.sqlite \
           UPLOAD_DISK=local EMAIL_PROVIDER=console LOG_CHANNEL=single SEED_PASSWORD=frontend-test-1
    rm -f /tmp/fe-test.sqlite && touch /tmp/fe-test.sqlite
+   : > storage/logs/laravel.log   # empty the log: the scripts read codes from it
    php artisan migrate --seed --force
    php artisan admin:create test.admin@gmail.com "Test Admin"   # password: frontend-test-1
    php artisan serve --port=8124
@@ -44,8 +45,10 @@ admin password that section 7 logs in with), so run a script whole, never one se
    (`artisan serve` drops most of them too).
 
    For the makeup checks in `my-timetable.mjs`, add three makeup classes for
-   section 1 before starting the server (today, a week ago, and in three
-   weeks), then run it with `WITH_MAKEUPS=1`:
+   section 1 (today, a week ago, and in three weeks), then run it with
+   `WITH_MAKEUPS=1`. **Run this before `php artisan serve`** (or stop the
+   server, run it, start it again), in the same shell as the exports above, so
+   it writes to `/tmp/fe-test.sqlite` and not to the database in `.env`:
 
    ```bash
    php artisan tinker --execute '$e = App\Models\TimetableEntry::where("section_id", 1)->first();

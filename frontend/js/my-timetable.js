@@ -14,7 +14,15 @@
 
    Makeups dated in THIS week (Monday to Sunday, including days already gone)
    go into the week grid; later ones are listed under "Upcoming makeups";
-   earlier weeks' are left out.
+   earlier weeks' are left out. A dated makeup goes in its DATE's column (the
+   backend now refuses a class_date that isn't on day_of_week, but older rows
+   may disagree). Only "scheduled" ones are shown, should the API ever send others.
+
+   Names: /api/sections and /api/teachers return every row (not paged);
+   /api/courses and /api/rooms are paged (default 100, at most 500), so they
+   are asked for 500. A list that fails, or comes back full, is noted under
+   the week ("Some names could not be loaded"), so "Teacher #4" never shows
+   without a word.
 
    Names go in with textContent, never innerHTML.
    ========================================================================== */
@@ -61,6 +69,11 @@
   const weekStart = localDate(monday);
   const weekEnd = localDate(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6));
   const dateOf = (m) => (m.class_date ? String(m.class_date).slice(0, 10) : "");   // a datetime would still compare
+  // The weekday of a "2026-12-09" date, read as a local date (not UTC midnight).
+  function weekdayOf(ymd) {
+    const [y, mo, d] = ymd.split("-").map(Number);
+    return DAYS[(new Date(y, mo - 1, d).getDay() + 6) % 7];
+  }
 
   if (!NUML.API_BASE) {
     fail("Demo mode: your timetable needs the real backend. Set API_BASE in js/api.js.");
@@ -100,15 +113,20 @@
 
   const section = me.section_id;
   // Names only. If a list fails, or a course is past the first 500, the card shows
-  // "Course #12" instead of breaking the page: on purpose, the week still shows.
-  const optional = (p) => NUML.api(p).catch(() => []);
+  // "Course #12" instead of breaking the page: on purpose, the week still shows,
+  // with a note under it (namesMissing).
+  const PAGE_MAX = 500;
+  let namesMissing = false;
+  const optional = (p, paged) => NUML.api(p)
+    .then((list) => { if (paged && Array.isArray(list) && list.length >= PAGE_MAX) namesMissing = true; return list; })
+    .catch(() => { namesMissing = true; return []; });
   let entries, makeups, courses, rooms, sections, teachers;
   try {
     [entries, makeups, courses, rooms, sections, teachers] = await Promise.all([
       NUML.api("/api/timetable?section_id=" + encodeURIComponent(section) + "&limit=2000"),
       NUML.api("/api/makeup?section_id=" + encodeURIComponent(section)),
-      optional("/api/courses?limit=500"),
-      optional("/api/rooms?limit=500"),
+      optional("/api/courses?limit=" + PAGE_MAX, true),
+      optional("/api/rooms?limit=" + PAGE_MAX, true),
       optional("/api/sections"),
       optional("/api/teachers")
     ]);
@@ -130,8 +148,11 @@
   // One with no date (class_date is optional) holds its room every week, as the
   // backend counts it (GET /api/rooms/empty), so it is in the grid every week and
   // its card says "every <day>, no date set".
-  const thisWeek = makeups.filter((m) => !dateOf(m) || (dateOf(m) >= weekStart && dateOf(m) <= weekEnd));
-  const later = makeups.filter((m) => dateOf(m) > weekEnd)
+  const shown = (Array.isArray(makeups) ? makeups : [])
+    .filter((m) => !m.status || m.status === "scheduled")
+    .map((m) => (dateOf(m) ? { ...m, day_of_week: weekdayOf(dateOf(m)) } : m));   // the date decides the column
+  const thisWeek = shown.filter((m) => !dateOf(m) || (dateOf(m) >= weekStart && dateOf(m) <= weekEnd));
+  const later = shown.filter((m) => dateOf(m) > weekEnd)
     .sort((a, b) => dateOf(a).localeCompare(dateOf(b)) || String(a.start_time).localeCompare(String(b.start_time)));
 
   // A day name the grid doesn't know would be dropped from it; it isn't counted either.
@@ -193,5 +214,8 @@
   summary.textContent = sectionName + ": " + weekly.length + " weekly class" + (weekly.length === 1 ? "" : "es") +
     (makeupCount ? " and " + makeupCount + " makeup class" + (makeupCount === 1 ? "" : "es") + " this week" : "") +
     (later.length ? "; " + later.length + " later" : "") + ".";
-  msg.textContent = "";
+  msg.textContent = namesMissing
+    ? "Some names could not be loaded, so a few cards show a number (like \"Teacher #4\") instead. Reload to try again."
+    : "";
+  msg.className = "form-msg";
 })();
