@@ -163,6 +163,40 @@ class SoftwareApiTest extends TestCase
         ]))->assertStatus(201);
     }
 
+    public function test_courses_and_platforms_for_the_archive_page(): void
+    {
+        $item = $this->as('admin')->postJson('/api/software-resources', $this->sw([
+            'courses' => 'Object Oriented Programming, Data Structures', 'platforms' => 'Windows, macOS, Linux',
+            'instructions' => "Download the installer.
+Run it.",
+        ]))->assertStatus(201)->json();
+        $this->assertSame(['Object Oriented Programming, Data Structures', 'Windows, macOS, Linux', "Download the installer.
+Run it."],
+            [$item['courses'], $item['platforms'], $item['instructions']]);
+
+        // the search box also finds a tool by its courses
+        $this->assertSame([$item['id']], array_column($this->as('student')->getJson('/api/software-resources?q=data%20struct')->json(), 'id'));
+
+        $this->as('admin')->putJson("/api/software-resources/{$item['id']}", ['platforms' => null])->assertOk()->assertJsonPath('platforms', null);
+        $this->as('admin')->postJson('/api/software-resources', $this->sw(['courses' => str_repeat('x', 501)]))->assertStatus(422);
+        $this->as('admin')->postJson('/api/software-resources', $this->sw(['platforms' => str_repeat('x', 101)]))->assertStatus(422);
+    }
+
+    public function test_lists_are_tidied_and_search_characters_are_plain(): void   // review of #144
+    {
+        $admin = $this->as('admin');
+        $a = $admin->postJson('/api/software-resources', $this->sw(['name' => '100% Tool', 'category' => 'I_E',
+            'courses' => ' Data Structures,OOP , ,', 'platforms' => 'Windows,macOS']))->assertStatus(201)->json();
+        $this->assertSame(['Data Structures, OOP', 'Windows, macOS'], [$a['courses'], $a['platforms']]);
+        $admin->putJson("/api/software-resources/{$a['id']}", ['courses' => ' , '])->assertOk()->assertJsonPath('courses', null);
+
+        $ids = fn (string $q) => array_column($this->as('student')->getJson('/api/software-resources?'.$q)->json(), 'id');
+        $this->assertSame([$a['id']], $ids('q=%25'));                 // a literal %, not "anything"
+        $this->assertSame([], $ids('q=_x_'));
+        $this->assertSame([$a['id']], $ids('category=i_e'));          // the whole category, any case
+        $this->assertNotContains($a['id'], $ids('category=IDE'));     // _ is not a wildcard
+    }
+
     public function test_paging_limits(): void
     {
         $this->as('student')->getJson('/api/software-resources?limit=0')->assertStatus(422);
