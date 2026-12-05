@@ -78,7 +78,11 @@ console.log("1b. This week's makeups from Monday on; weekend days only when need
     teacher_id: entry.teacher_id, room_id: entry.room_id, day_of_week: day, class_date: date,
     start_time: "14:00:00", end_time: "15:00:00", reason, status: "scheduled" });
   const fake = [makeup(901, "Monday", plus(0), "Makeup on Monday"), makeup(902, "Saturday", plus(5), "Makeup on Saturday"),
-    makeup(903, "Sunday", plus(-1), "Makeup last Sunday")];
+    makeup(903, "Sunday", plus(-1), "Makeup last Sunday"),
+    // Review of #134: no date (every Tuesday), a row whose day disagrees with its
+    // date (Friday's date, saved as Wednesday), and one that isn't scheduled.
+    makeup(904, "Tuesday", null, "Makeup with no date"), makeup(905, "Wednesday", plus(4), "Makeup dated Friday"),
+    { ...makeup(906, "Thursday", plus(3), "Cancelled makeup"), status: "cancelled" }];
   const { d, errors } = await open("my-timetable.html", student, { wait: 2500, setup(w) {
     const real = w.fetch;
     w.fetch = (u, o) => /\/api\/makeup\?/.test(String(u))
@@ -90,8 +94,26 @@ console.log("1b. This week's makeups from Monday on; weekend days only when need
   check(!/Makeup last Sunday/.test(d.body.textContent), "the Sunday before this week is left out");
   check(!!col("Saturday") && /Makeup on Saturday/.test(col("Saturday").textContent), "Saturday shows when it has a class");
   check(!!col("Sunday") === (todayName === "Sunday"), "Sunday shows only when it is today");
-  check(/and 2 makeup classes this week/.test($(d, "ttSummary").textContent), "summary: " + $(d, "ttSummary").textContent);
+  check(/and 4 makeup classes this week/.test($(d, "ttSummary").textContent), "summary: " + $(d, "ttSummary").textContent);
+  const undated = [...col("Tuesday").querySelectorAll(".tt-class.makeup")].find((c) => /Makeup with no date/.test(c.textContent));
+  check(!!undated && /Every Tuesday \(no date set\)/.test(undated.textContent), "an undated makeup is in Tuesday's column, 'Every Tuesday (no date set)'");
+  const inToday = /Makeup with no date/.test($(d, "ttTodayList").textContent);
+  check(inToday === (todayName === "Tuesday"), "  and in the Today box only on a Tuesday");
+  check(/Makeup dated Friday/.test(col("Friday").textContent) && !/Makeup dated Friday/.test(col("Wednesday").textContent),
+    "a makeup goes in its date's column, even if its day_of_week says otherwise");
+  check(!/Cancelled makeup/.test(d.body.textContent), "a makeup that isn't scheduled is not shown");
+  check($(d, "ttMsg").textContent === "", "all names loaded: no note");
   check(errors.length === 0, "no page errors " + errors.join("; "));
+}
+
+console.log("1c. A name list that fails is noted, not hidden (review of #134)");
+{
+  const { d } = await open("my-timetable.html", "se-9244330", { wait: 2500, setup(w) {
+    const real = w.fetch;
+    w.fetch = (u, o) => /\/api\/teachers/.test(String(u)) ? Promise.resolve(new Response("{}", { status: 500 })) : real(u, o);
+  } });
+  check(d.querySelectorAll(".tt-class").length > 0 && /Teacher #\d+/.test($(d, "ttWeek").textContent), "the week still shows, with teacher numbers");
+  check(/Some names could not be loaded/.test($(d, "ttMsg").textContent), "  and a note says why: " + $(d, "ttMsg").textContent);
 }
 
 console.log("2. Another section's student sees only their own classes");
@@ -115,6 +137,13 @@ console.log("3. Staff and admins are pointed to the Timetable app, and don't get
     const labels = [...p.d.querySelectorAll(".numl-nav a")].map((x) => x.textContent);
     check(!labels.includes("My Timetable"), `no My Timetable in the ${role}'s nav: ${labels.join(", ")}`);
   }
+  // The quick links read the same list (review of #134).
+  const admin = await open("admin-dashboard.html", "adm-100001", { wait: 800 });
+  admin.w.NUML.renderQuickLinks();
+  check(!admin.d.querySelector('.numl-quick a[href="my-timetable.html"]'), "no My Timetable tile in an admin's quick links");
+  const stu = await open("dashboard.html", "se-9244330", { wait: 800 });
+  stu.w.NUML.renderQuickLinks();
+  check(!!stu.d.querySelector('.numl-quick a[href="my-timetable.html"]'), "  a student's quick links have it");
 }
 
 console.log("3b. The server's role decides, not the saved one (Amna's review of #134)");
