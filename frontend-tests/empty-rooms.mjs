@@ -55,6 +55,15 @@ const { w, d, errors } = await open("timetable/empty-rooms.html", teacher, { sid
 
   await search(w, d, "Monday", "10:00", "09:00");
   check(/end time must be after/.test(text(d, "erMsg")), "end before start is refused in the page");
+
+  // a failed search doesn't leave the last table under its error (review of #149)
+  await search(w, d, "Monday", "07:00", "08:30");
+  const realFetch = w.fetch;
+  w.fetch = (url, opts) => (/\/api\/rooms\/empty/.test(String(url)) ? Promise.reject(new TypeError("offline")) : realFetch(url, opts));
+  await search(w, d, "Monday", "08:30", "10:00");
+  w.fetch = realFetch;
+  check($(d, "erWrap").hidden && roomNames(d).length === 0 && /error/.test($(d, "erMsg").className),
+    "a failed search clears the table: " + text(d, "erMsg"));
 }
 
 console.log("2. A booked makeup class takes its room");

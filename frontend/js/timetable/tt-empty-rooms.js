@@ -55,6 +55,10 @@
     try {
       rooms = await window.TTApi.request("GET", "/api/rooms/empty", { query });
     } catch (err) {
+      // the last result would read as the answer to this search: clear it
+      TT.clear($("erTable"));
+      $("erWrap").hidden = true;
+      $("erEmpty").hidden = true;
       TT.showError($("erMsg"), err);
       return;
     } finally {
@@ -74,13 +78,14 @@
     const head = el("thead", {}, [el("tr", {}, ["Room", "Seats", "Type", "Building", "Belongs to"]
       .map((h) => el("th", { text: h, attrs: { scope: "col" } })))]);
     const body = el("tbody", {}, rooms.map((r) => {
-      const dept = r.department_id != null ? deptById.get(r.department_id) : null;
+      // no department: shared. A department whose name didn't load: "—", never "Shared"
+      const belongs = r.department_id == null ? "Shared" : (deptById.get(r.department_id) || { code: "—" }).code;
       return el("tr", {}, [
         el("td", {}, [el("strong", { text: r.name })]),
         el("td", { text: r.capacity == null ? "Unknown" : r.capacity }),
         el("td", { text: r.room_type === "lab" ? "Lab" : "Lecture room" }),
         el("td", { text: r.building || "—" }),
-        el("td", { text: dept ? dept.code : "Shared" })
+        el("td", { text: belongs })
       ]);
     }));
     table.append(head, body);
@@ -90,7 +95,7 @@
     const departments = await window.TTApi.request("GET", "/api/departments");
     deptById = new Map(departments.map((d) => [d.id, d]));
   } catch (err) {
-    // names only: the search still works, rooms just say "Shared"
+    // names only: the search still works, a department's room just says "—"
   }
 
   $("erForm").addEventListener("submit", find);
