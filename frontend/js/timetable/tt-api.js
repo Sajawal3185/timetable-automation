@@ -225,7 +225,10 @@
      Timetable is for staff, and the student's timetable is in the Archive. The
      same token works there, so they are handed over instead of logging in again:
      the Archive's session ("numlToken" + "numlUser", common.js) gets this token
-     and profile, the Timetable's is cleared, and they land on My Timetable. */
+     and profile, the Timetable's is cleared, and they land on My Timetable.
+     An Archive session already in this browser is replaced on purpose: the person
+     who just logged in is the one at the keyboard, as when they log in on the
+     Archive's own login page (it overwrites the session too). */
   function studentToArchive(me) {
     const token = getToken();
     try {
