@@ -376,6 +376,25 @@ class UploadReviewTest extends TestCase
         $this->assertSame([[$hod->id, 'swap_requested'], [$admin->id, 'upload_pending'], [$retired->id, 'upload_pending']], $left);
     }
 
+    public function test_the_migration_drops_staffs_upload_notifications(): void
+    {
+        // #140: the Archive is students' and admins'; staff's old upload notices would 403
+        foreach (['teacher', 'hod', 'coordinator', 'student', 'admin'] as $who) {
+            foreach (['upload_approved', 'upload_rejected', 'swap_approved'] as $type) {
+                Notification::create(['user_id' => $this->people[$who]->id, 'type' => $type, 'message' => $who, 'related_id' => 1]);
+            }
+        }
+
+        (require database_path('migrations/2026_12_03_000003_drop_staff_upload_notifications.php'))->up();
+
+        $left = Notification::orderBy('id')->get()->map(fn ($n) => $n->message.' '.$n->type)->all();
+        $this->assertSame([
+            'teacher swap_approved', 'hod swap_approved', 'coordinator swap_approved',
+            'student upload_approved', 'student upload_rejected', 'student swap_approved',
+            'admin upload_approved', 'admin upload_rejected', 'admin swap_approved',
+        ], $left);
+    }
+
     public function test_no_active_admin_is_logged_and_the_upload_still_saves(): void
     {
         Log::spy();
