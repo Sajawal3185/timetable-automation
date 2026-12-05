@@ -18,9 +18,9 @@ use Throwable;
  * Student uploads and their review (new in PHP). One set of rules for exam papers
  * and lecture materials:
  *
- *  - Anyone logged in may upload. A student's upload, and a teacher's whose account
- *    is not linked to a teacher record yet (decision D2), starts "pending"; other
- *    staff uploads are "approved" at once.
+ *  - Students and admins upload (the routes: Roles::ARCHIVE; since 3 Dec teachers,
+ *    HODs and coordinators have no Archive access). A student's upload starts
+ *    "pending"; an admin's is "approved" at once.
  *  - ONE reviewer decides (decision D1): an admin. Since 1 Dec the Archive is run
  *    by the admins only; HOD is a Timetable role and no longer reviews uploads.
  *    Approve or reject (with an optional note); the uploader is told.
@@ -34,7 +34,7 @@ final class UploadReview
     public const NOTE_MAX = 300;
 
     /**
-     * Files an uploader who is reviewed (a student, an unlinked teacher) may send:
+     * Files an uploader who is reviewed (a student) may send:
      * no .doc / .ppt (old Office files can carry macros), no .zip or .txt. A reviewer
      * downloads every one of these, so only formats that open safely are taken.
      */
@@ -46,24 +46,16 @@ final class UploadReview
         return $status === ExamPaper::PENDING ? array_values(array_intersect($all, self::REVIEWED_EXTENSIONS)) : $all;
     }
 
-    /** Uploads per hour: a reviewed uploader gets 30, other staff 200 (the "uploads" rate limit). */
+    /** Uploads per hour: a reviewed uploader gets 30, an admin 200 (the "uploads" rate limit). */
     public static function hourlyLimit(?User $user): int
     {
         return $user !== null && self::initialStatus($user) === ExamPaper::APPROVED ? 200 : 30;
     }
 
-    /** pending or approved, for a new upload by $user. */
+    /** pending or approved, for a new upload by $user: only an admin's skips review. */
     public static function initialStatus(User $user): string
     {
-        $role = Roles::of($user);
-        if ($role === Roles::STUDENT) {
-            return ExamPaper::PENDING;
-        }
-        if ($role === Roles::TEACHER && ! $user->teacher()->exists()) {
-            return ExamPaper::PENDING;   // D2: not linked yet, so nobody vouches for them
-        }
-
-        return ExamPaper::APPROVED;
+        return Roles::of($user) === Roles::ADMIN ? ExamPaper::APPROVED : ExamPaper::PENDING;
     }
 
     /** Admins only (the Archive's reviewers since 1 Dec). */

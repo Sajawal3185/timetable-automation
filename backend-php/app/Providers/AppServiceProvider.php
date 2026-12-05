@@ -78,7 +78,7 @@ class AppServiceProvider extends ServiceProvider
         // Over a limit: 429 {"detail": "Too Many Attempts."} plus Retry-After.
         // Uploads (exam papers + lecture materials share it): students may upload now,
         // so a few accounts can't fill the storage. Per account. Whoever is reviewed
-        // (students, unlinked teachers) gets 30 an hour, other staff 200 (UploadReview).
+        // (students) gets 30 an hour, admins 200 (UploadReview).
         RateLimiter::for('uploads', function (Request $request) {
             $user = $request->user();
 

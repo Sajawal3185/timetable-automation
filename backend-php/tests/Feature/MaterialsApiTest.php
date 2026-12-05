@@ -44,12 +44,11 @@ class MaterialsApiTest extends TestCase
 
     public function test_materials_grouped_by_instructor(): void
     {
-        // Only HOD/admin may file material under another instructor's name (a teacher's
-        // upload is always filed under their own name, see the test below).
-        $this->upload('hod', ['instructor_name' => 'Dr. Ali']);
-        $this->upload('hod', ['title' => 'Week 2 notes', 'material_type' => 'notes', 'instructor_name' => 'Dr. Ali']);
+        // Admin uploads are public at once and filed under the name given.
+        $this->upload('admin', ['instructor_name' => 'Dr. Ali']);
+        $this->upload('admin', ['title' => 'Week 2 notes', 'material_type' => 'notes', 'instructor_name' => 'Dr. Ali']);
         $this->upload('admin', ['title' => 'My slides', 'instructor_name' => 'Ms. Sara']);
-        $this->upload('teacher', ['course_id' => $this->c2->id, 'title' => 'Other course']);
+        $this->upload('admin', ['course_id' => $this->c2->id, 'title' => 'Other course']);
 
         $this->actAs('student');
         $body = $this->getJson("/api/lecture-materials/by-course/{$this->c1->id}")->assertOk()->json();
@@ -64,8 +63,8 @@ class MaterialsApiTest extends TestCase
 
     public function test_instructor_groups_ignore_case_and_spaces(): void
     {
-        $this->upload('hod', ['instructor_name' => 'Dr. Ali']);
-        $this->upload('hod', ['title' => 'Again', 'instructor_name' => 'DR. ALI']);   // same person, written differently
+        $this->upload('admin', ['instructor_name' => 'Dr. Ali']);
+        $this->upload('admin', ['title' => 'Again', 'instructor_name' => 'DR. ALI']);   // same person, written differently
 
         $this->actAs('student');
         $groups = $this->getJson("/api/lecture-materials/by-course/{$this->c1->id}")->json('instructors');
@@ -80,8 +79,8 @@ class MaterialsApiTest extends TestCase
 
     public function test_term_filter_matches_the_whole_term_only(): void
     {
-        $this->upload('teacher', ['title' => 'A', 'term' => 'Fall-2025']);
-        $this->upload('teacher', ['title' => 'B', 'term' => 'Fall_2025']);
+        $this->upload('admin', ['title' => 'A', 'term' => 'Fall-2025']);
+        $this->upload('admin', ['title' => 'B', 'term' => 'Fall_2025']);
 
         $this->assertSame(['B'], array_column($this->list(['term' => 'fall_2025']), 'title'));   // _ is not a wildcard
         $this->assertSame([], $this->list(['term' => '%']));                                    // % is not a wildcard
@@ -103,10 +102,9 @@ class MaterialsApiTest extends TestCase
 
     public function test_material_defaults_instructor_to_uploader_and_filters(): void
     {
-        $this->assertSame('Dr. Teacher', $this->upload('teacher')->json('instructor_name'));
-        // a teacher cannot file material under someone else's name
-        $this->assertSame('Dr. Teacher', $this->upload('teacher', ['title' => 'Spoof', 'instructor_name' => 'Dr. Ali'])->json('instructor_name'));
-        $this->upload('teacher2', ['title' => 'Notes', 'material_type' => 'notes', 'term' => 'Fall 2025']);
+        $this->assertSame('Admin', $this->upload('admin')->json('instructor_name'));   // no name given: the uploader's
+        $this->assertSame('Dr. Ali', $this->upload('admin', ['title' => 'Slides 2', 'instructor_name' => 'Dr. Ali'])->json('instructor_name'));
+        $this->upload('admin', ['title' => 'Notes', 'material_type' => 'notes', 'term' => 'Fall 2025', 'instructor_name' => 'Dr. Other']);
 
         $this->assertCount(3, $this->list());
         $this->assertSame(['Notes'], array_column($this->list(['material_type' => 'notes']), 'title'));
@@ -124,21 +122,24 @@ class MaterialsApiTest extends TestCase
         $this->upload('student')->assertStatus(422)
             ->assertExactJson(['detail' => 'instructor_name is required: whose lecture is this?']);
         $this->upload('student', ['instructor_name' => 'Dr. Teacher'])->assertCreated()->assertJsonPath('status', 'pending');
-        $materialId = $this->upload('teacher')->assertJsonPath('status', 'approved')->json('id');
+        $materialId = $this->upload('admin')->assertJsonPath('status', 'approved')->json('id');
 
         $this->actAs('student');
         $this->assertSame(Files::pdf(), $this->get("/api/lecture-materials/$materialId/download")->streamedContent());
-
-        $this->actAs('teacher2');
         $this->deleteJson("/api/lecture-materials/$materialId")->assertForbidden()
             ->assertExactJson(['detail' => 'Only the uploader or an admin can delete this material']);
+        // teachers don't upload lectures here (3 Dec): the Archive is students' and admins'
+        foreach (['teacher', 'hod', 'coordinator'] as $staff) {
+            $this->upload($staff, ['instructor_name' => 'Dr. Ali'])->assertForbidden();
+            $this->get("/api/lecture-materials/$materialId/download")->assertForbidden();
+        }
         $this->actAs('admin');
         $this->deleteJson("/api/lecture-materials/$materialId")->assertNoContent();
         $this->actAs('student');
         $this->getJson("/api/lecture-materials/$materialId")->assertNotFound()->assertExactJson(['detail' => 'Material not found']);
 
         // slides are allowed here (not in exam papers)
-        $this->actAs('teacher');
+        $this->actAs('admin');
         $this->post('/api/lecture-materials', [
             'course_id' => $this->c1->id, 'title' => 'ppt', 'material_type' => 'slides',
             'file' => Files::upload('a.pptx', Files::pptx()),
@@ -147,15 +148,13 @@ class MaterialsApiTest extends TestCase
 
     public function test_material_instructor_name_rule(): void
     {
-        // A teacher's file is filed under their own name; HOD/admin may name another instructor.
+        // A student must name the instructor; an admin names one, or it is their own name.
         $nameOf = fn (TestResponse $r) => [$r->status(), $r->json('instructor_name')];
 
-        $this->assertSame([201, 'Dr. Teacher'], $nameOf($this->upload('teacher', ['instructor_name' => 'Ms. Sara'])));   // ignored
-        $this->assertSame([201, 'Dr. Teacher'], $nameOf($this->upload('teacher')));                                        // omitted
-        $this->assertSame([201, 'Dr. Teacher'], $nameOf($this->upload('teacher', ['instructor_name' => '   '])));         // blank
+        $this->assertSame([201, 'Ms. Sara'], $nameOf($this->upload('student', ['instructor_name' => '  Ms. Sara  '])));   // trimmed
+        $this->assertSame(422, $this->upload('student', ['instructor_name' => '   '])->status());                        // blank
         $this->assertSame([201, 'Dr. Ali'], $nameOf($this->upload('admin', ['instructor_name' => 'Dr. Ali'])));
-        $this->assertSame([201, 'Ms. Sara'], $nameOf($this->upload('hod', ['instructor_name' => '  Ms. Sara  '])));       // trimmed
-        // PHP-only extra (Python's test ends above): an HOD sending an empty name falls back to their own.
-        $this->assertSame([201, 'HOD'], $nameOf($this->upload('hod', ['instructor_name' => ''])));
+        $this->assertSame([201, 'Admin'], $nameOf($this->upload('admin')));                                               // omitted
+        $this->assertSame([201, 'Admin'], $nameOf($this->upload('admin', ['instructor_name' => ''])));
     }
 }

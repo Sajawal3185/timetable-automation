@@ -28,7 +28,7 @@ class FileContentApiTest extends TestCase
 
     private function exam(string $name, string $data): TestResponse
     {
-        $this->actAs('teacher');
+        $this->actAs('admin');
 
         return $this->post('/api/exam-papers', [
             'course_id' => $this->c1->id, 'title' => 't', 'term' => 'Fall 2025', 'exam_type' => 'final',
@@ -38,7 +38,7 @@ class FileContentApiTest extends TestCase
 
     private function material(string $name, string $data): TestResponse
     {
-        $this->actAs('teacher');
+        $this->actAs('admin');
 
         return $this->post('/api/lecture-materials', [
             'course_id' => $this->c1->id, 'title' => 't', 'material_type' => 'slides',
