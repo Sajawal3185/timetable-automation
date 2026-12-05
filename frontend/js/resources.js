@@ -121,13 +121,21 @@
       card.append(details);
     }
 
-    const link = document.createElement("a");
-    link.className = "button";
-    link.href = resource.download_url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "Download / Visit";
-    card.append(link);
+    // A second guard after the backend's: only an http(s) link becomes clickable.
+    if (isWebLink(resource.download_url || "")) {
+      const link = document.createElement("a");
+      link.className = "button";
+      link.href = resource.download_url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Download / Visit";
+      card.append(link);
+    } else {
+      const none = document.createElement("p");
+      none.className = "small";
+      none.textContent = "No download link yet.";
+      card.append(none);
+    }
 
     if (canEdit) {
       const tools = document.createElement("div");
@@ -141,7 +149,7 @@
       remove.type = "button";
       remove.className = "button secondary";
       remove.textContent = "Delete";
-      remove.addEventListener("click", () => removeTool(resource));
+      remove.addEventListener("click", () => removeTool(resource, remove));
       tools.append(edit, remove);
       card.append(tools);
     }
@@ -213,15 +221,19 @@
   }
 
   /* The API gives at most 300 tools per request (300 is the backend's limit), so
-     ask page by page until a page comes back short. Today there are 60. */
+     ask page by page until a page comes back short. Today there are 60. At most
+     MAX_PAGES requests (6,000 tools): a backend that ignored skip would otherwise
+     send full pages forever. */
   const PAGE = 300;
+  const MAX_PAGES = 20;
   async function loadAll() {
     const all = [];
-    for (let skip = 0; ; skip += PAGE) {
-      const page = await NUML.api(`/api/software-resources?limit=${PAGE}&skip=${skip}`);
+    for (let n = 0; n < MAX_PAGES; n++) {
+      const page = await NUML.api(`/api/software-resources?limit=${PAGE}&skip=${n * PAGE}`);
       all.push(...page);
       if (page.length < PAGE) return all;
     }
+    throw new Error(`the list did not end after ${MAX_PAGES} requests`);
   }
 
   async function load() {
@@ -280,11 +292,14 @@
     $("rfName").focus();
   }
 
-  async function removeTool(resource) {
+  async function removeTool(resource, button) {
+    if (button.disabled) return;
     if (!window.confirm(`Delete "${resource.name}" from the list?`)) return;
+    button.disabled = true;   // a double-click sends one DELETE; the reload redraws the card
     try {
       await NUML.api("/api/software-resources/" + resource.id, { method: "DELETE" });
     } catch (err) {
+      button.disabled = false;
       say(err.message, "error");
       return;
     }

@@ -168,6 +168,57 @@ console.log("2c. Failed requests and long lists (Eisha's review of #150)");
   }
 }
 
+console.log("2d. Guards from Taha's review of #150");
+{
+  const list = (rows) => (w) => {
+    const real = w.fetch;
+    w.fetch = (u, o) => {
+      const url = new URL(String(u), w.location.href);
+      if (url.pathname !== "/api/software-resources" || (o && o.method && o.method !== "GET")) return real(u, o);
+      return Promise.resolve(new Response(JSON.stringify(rows(url)), { status: 200, headers: { "Content-Type": "application/json" } }));
+    };
+  };
+  const tool = (id, url) => ({ id, name: "Tool " + id, category: "Testing", download_url: url, description: null, instructions: null, courses: null, platforms: null });
+
+  // a backend that ignores skip sends full pages forever: the page stops after 20 requests
+  let asked = 0;
+  {
+    const { d } = await open("tools-resources.html", "se-9244330", { wait: 1500,
+      setup: list(() => { asked++; return Array.from({ length: 300 }, (_, i) => tool(i + 1, "https://example.org/" + i)); }) });
+    await until(() => /Could not load/.test(text(d, "list")));
+    check(/the list did not end after 20 requests/.test(text(d, "list")) && asked === 20, "endless pages stop at 20 requests: " + asked + " | " + text(d, "list"));
+  }
+
+  // a link that isn't http(s) is not clickable, whatever the backend sent
+  {
+    const { d } = await open("tools-resources.html", "se-9244330", { wait: 1500,
+      setup: list(() => [tool(1, "javascript:alert(1)"), tool(2, "https://example.org/ok")]) });
+    await until(() => text(d, "count") === "2 tools");
+    const bad = cardOf(d, "Tool 1"), good = cardOf(d, "Tool 2");
+    check(!bad.querySelector("a[href]") && /No download link yet/.test(bad.textContent), "a javascript: link gets no button");
+    check(good.querySelector("a[href]").getAttribute("href") === "https://example.org/ok", "an https link still does");
+  }
+
+  // a double-click on Delete sends one request
+  {
+    const admin = await login("adm-100001");
+    let deletes = 0;
+    const slowDelete = (w) => {
+      const real = w.fetch;
+      w.fetch = (u, o) => (o && o.method === "DELETE"
+        ? (deletes++, sleep(300).then(() => new Response(null, { status: 204 })))
+        : real(u, o));
+    };
+    const { d } = await open("tools-resources.html", admin, { wait: 1500, setup: slowDelete });
+    await until(() => text(d, "count") === "60 tools");
+    const del = [...cards(d)[0].querySelectorAll("button")].find((b) => b.textContent === "Delete");
+    del.click();
+    del.click();
+    await until(() => /deleted/.test(text(d, "rfMsg")));
+    check(deletes === 1, "one DELETE for a double-click: " + deletes);
+  }
+}
+
 console.log("3. Mock mode: the same 60 tools from mock/, no form");
 {
   const { d } = await open("tools-resources.html", "se-9244330", { mock: true, wait: 1500 });
