@@ -8,7 +8,10 @@ use Illuminate\Support\Facades\Schema;
 // The coordinator role (decided 3 Dec) and one HOD / one coordinator per department.
 //
 //  - MySQL's role CHECK (2026_11_12_000003) gets 'coordinator'. SQLite has no
-//    such CHECK, so nothing to do there.
+//    such CHECK, so nothing to do there. The Python backend's Alembic migration
+//    made the same CHECK with the same name (op.f('ck_users_user_role_lowercase'),
+//    used as written), so production has it too; up() still looks it up first and
+//    stops with the names it found if it isn't there (review of #136).
 //  - lead_department_id is the department_id of a HOD or coordinator and NULL for
 //    everyone else (a generated column, never written). UNIQUE (role,
 //    lead_department_id) then allows one HOD and one coordinator per department;
@@ -32,6 +35,7 @@ return new class extends Migration
         }
 
         if (DB::getDriverName() === 'mysql') {
+            $this->mustHaveTheCheck();
             DB::statement('ALTER TABLE users DROP CHECK '.self::CHECK);
             DB::statement('ALTER TABLE users ADD CONSTRAINT '.self::CHECK." CHECK (role COLLATE utf8mb4_bin IN ('student', 'teacher', 'hod', 'coordinator', 'admin'))");
         }
@@ -57,6 +61,22 @@ return new class extends Migration
         if (DB::getDriverName() === 'mysql') {
             DB::statement('ALTER TABLE users DROP CHECK '.self::CHECK);
             DB::statement('ALTER TABLE users ADD CONSTRAINT '.self::CHECK." CHECK (role COLLATE utf8mb4_bin IN ('student', 'teacher', 'hod', 'admin'))");
+        }
+    }
+
+    /**
+     * Stops before any change if the users table has no CHECK by that name: an
+     * ALTER would fail half-way otherwise (MySQL can't roll DDL back), and the
+     * message lists the CHECKs that do exist, so the right name can be put in.
+     */
+    private function mustHaveTheCheck(): void
+    {
+        $checks = DB::table('information_schema.TABLE_CONSTRAINTS')
+            ->where('TABLE_SCHEMA', DB::getDatabaseName())->where('TABLE_NAME', 'users')
+            ->where('CONSTRAINT_TYPE', 'CHECK')->pluck('CONSTRAINT_NAME')->all();
+        if (! in_array(self::CHECK, $checks, true)) {
+            throw new RuntimeException('users has no CHECK named '.self::CHECK.'; it has: '
+                .($checks === [] ? 'none' : implode(', ', $checks)).'. Nothing was changed.');
         }
     }
 
