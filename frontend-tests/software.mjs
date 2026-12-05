@@ -74,12 +74,14 @@ console.log("2. An admin adds, edits and deletes a tool");
   $(d, "rfCategory").value = "Quality";
   submit(w, $(d, "rfForm"));
   await until(() => /saved/.test(text(d, "rfMsg")));
+  await until(() => /Quality/.test((cardOf(d, "Test Tool") || {}).textContent || ""));   // the list reloads after the message
   check(/Quality/.test(cardOf(d, "Test Tool").textContent) && text(d, "count") === "1 tool", "edited, still one: " + text(d, "rfMsg"));
 
   [...cardOf(d, "Test Tool").querySelectorAll("button")].find((b) => b.textContent === "Delete").click();   // confirm() says yes
   await until(() => /deleted/.test(text(d, "rfMsg")));
   filter(w, d, "search", "");
-  check(text(d, "count") === "60 tools", "deleted: back to 60");
+  await until(() => text(d, "count") === "60 tools");
+  check(text(d, "count") === "60 tools", "deleted: back to 60: " + text(d, "count"));
   check(errors.length === 0, "no page errors " + errors.join("; "));
 }
 
