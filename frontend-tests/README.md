@@ -42,8 +42,10 @@ admin password that section 7 logs in with), so run a script whole, never one se
    (`artisan serve` drops most of them too).
 
    For the makeup checks in `my-timetable.mjs`, add three makeup classes for
-   section 1 before starting the server (today, a week ago, and in three
-   weeks), then run it with `WITH_MAKEUPS=1`:
+   section 1 (today, a week ago, and in three weeks), then run it with
+   `WITH_MAKEUPS=1`. **Run this before `php artisan serve`** (or stop the
+   server, run it, start it again), in the same shell as the exports above, so
+   it writes to `/tmp/fe-test.sqlite` and not to the database in `.env`:
 
    ```bash
    php artisan tinker --execute '$e = App\Models\TimetableEntry::where("section_id", 1)->first();

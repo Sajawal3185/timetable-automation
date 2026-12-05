@@ -30,7 +30,7 @@
     resources: "tools-resources.html",
     gpa: "gpacal.html",
     review: "review-uploads.html",
-    timetable: "my-timetable.html",
+    myTimetable: "my-timetable.html",
     timetableLogin: "timetable/timetable-login.html"   // the Timetable app (staff); relative to html/
   };
 
@@ -47,7 +47,7 @@
     { href: PAGES.lectures, label: "Lecture Slides", desc: "Browse slides by subject and year" },
     { href: PAGES.resources, label: "Software Resources", desc: "Download tools and setup steps" },
     { href: PAGES.gpa, label: "GPA Calculator", desc: "Semester GPA and cumulative CGPA" },
-    { href: PAGES.timetable, label: "My Timetable", desc: "Your section's week", studentsOnly: true }
+    { href: PAGES.myTimetable, label: "My Timetable", desc: "Your section's week", studentsOnly: true }
   ];
 
   const USER_KEY = "numlUser";          // same key dashboard.js already reads
@@ -240,7 +240,10 @@
     const grid = document.createElement("div");
     grid.className = "numl-quick";
 
-    NAV_ITEMS.filter((i) => i.href !== PAGES.dashboard).forEach((item) => {
+    // Same rule as the nav: "My Timetable" is for students only (review of #134).
+    const viewer = getUser();
+    NAV_ITEMS.filter((i) => i.href !== PAGES.dashboard && (!i.studentsOnly || (viewer && viewer.role === "student")))
+      .forEach((item) => {
       const a = document.createElement("a");
       a.href = item.href;
       const t = document.createElement("strong");
