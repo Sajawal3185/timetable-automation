@@ -195,18 +195,29 @@ class AuthApiTest extends TestCase
         $this->postJson('/api/auth/users', $this->newStaff())->assertStatus(401);
     }
 
+    /** One rule for every way an admin password is set (Security::minPassword, review of #132). */
+    public function test_a_new_admin_needs_12_characters_everyone_else_8(): void
+    {
+        $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'admin', 'password' => 'eleven-char']))
+            ->assertStatus(422)->assertJsonPath('detail.0.msg', 'The password field must be at least 12 characters.');
+        $this->postJson('/api/auth/users', $this->newStaff(['role' => 'teacher', 'password' => 'eight-ch']))->assertStatus(201);
+        // Since the coordinator role, the API makes no admins at all (admin:create only).
+        $this->postJson('/api/auth/users', $this->newStaff(['identifier' => 'a-new', 'role' => 'admin', 'password' => 'twelve-chars']))
+            ->assertStatus(400);
+    }
+
     public function test_admin_cannot_create_a_student(): void
     {
         // Students come from the roster import, never from the admin form.
         $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'student']))
-            ->assertStatus(400)->assertExactJson(['detail' => 'role must be one of: coordinator, hod, teacher']);
+            ->assertStatus(400)->assertExactJson(['detail' => 'role must be one of: teacher, hod, coordinator']);
     }
 
     public function test_admin_cannot_create_an_admin(): void
     {
         // Admins come from the admin:create command only (decided 3 Dec).
         $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'admin']))
-            ->assertStatus(400)->assertExactJson(['detail' => 'role must be one of: coordinator, hod, teacher']);
+            ->assertStatus(400)->assertExactJson(['detail' => 'role must be one of: teacher, hod, coordinator']);
     }
 
     public function test_duplicate_identifier_is_409(): void

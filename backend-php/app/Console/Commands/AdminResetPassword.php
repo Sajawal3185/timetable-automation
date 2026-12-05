@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Console\Commands\Concerns\AsksAdminDetails;
+use App\Models\EmailCode;
 use App\Services\Security;
 use App\Support\Identifiers;
 use App\Support\Roles;
@@ -51,7 +52,12 @@ class AdminResetPassword extends Command
             'password_hash' => Security::hashPassword($password),
             'token_version' => (int) $user->token_version + 1,   // older sessions end
         ])->save();
-        Log::info('Admin password reset from the server', ['user_id' => $user->id]);   // never the password
+        // A Forgot-password code asked for earlier would still work for up to 10
+        // minutes and could set the password again; it goes too (review of #132).
+        EmailCode::where('email', $user->email ?? $email)->where('purpose', 'reset')->delete();
+        // Never the password. This lands in the log of the machine that ran the
+        // command, not the server's; the audit-table PR keeps it in the database.
+        Log::info('Admin password reset from the command line', ['user_id' => $user->id]);
 
         $this->info("New password set for admin #{$user->id} ($email). Older sessions are logged out.");
 

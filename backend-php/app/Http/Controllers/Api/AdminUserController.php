@@ -134,14 +134,15 @@ class AdminUserController extends Controller
             if ($user->isDirty(['role', 'department_id'])) {
                 RoleChange::checkLead($user);
             }
-            // Accounts without an email (admin-made staff, roster students) can't use
-            // forgot-password; the admin sets a new one and tells them. Old sessions end.
-            // Never an account with an email (it has forgot-password, and this would be
-            // a way into it) and never an admin's. The role it had BEFORE this request
-            // counts, so {role: "teacher", password} can't slip past. This is not a wall
-            // against a rogue admin: admins may change each other's roles, so demoting
-            // first, in another request, still works. It keeps admin passwords out of
-            // this screen, and every step is in the log (role changed, password set).
+            // A new password, from an admin only (a coordinator may send only role and
+            // teacher_id: RoleChange::COORDINATOR_FIELDS, checked before this). Only for
+            // accounts without an email (admin-made staff, roster students), which can't
+            // use forgot-password: the admin sets one and tells them. Old sessions end.
+            // Never for an account with an email (it has forgot-password, and this would
+            // be a way into it), and never an admin's: an admin is neither made nor
+            // changed here (RoleChange refuses role "admin" and any admin account), so
+            // an admin's password only changes through forgot-password or the
+            // admin:reset-password command. The password is never logged; the fact is.
             if (array_key_exists('password', $data)) {
                 // The admin check first: an admin with an email gets the admin message.
                 if ($oldRole === Roles::ADMIN || $user->role === Roles::ADMIN) {

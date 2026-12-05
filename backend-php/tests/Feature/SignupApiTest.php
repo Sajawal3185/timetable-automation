@@ -538,6 +538,24 @@ class SignupApiTest extends TestCase
         $this->getJson('/api/auth/signup-options')->assertOk();
     }
 
+    /** Set on Render but left empty, or 0, or junk: 120, never a limit of 0 that refuses everyone (review of #128). */
+    public function test_an_empty_per_address_setting_falls_back_to_120(): void
+    {
+        $limitWith = function (string $value): int {
+            putenv("SIGNUP_PER_ADDRESS_PER_MINUTE=$value");
+            $_ENV['SIGNUP_PER_ADDRESS_PER_MINUTE'] = $_SERVER['SIGNUP_PER_ADDRESS_PER_MINUTE'] = $value;
+            try {
+                return (require config_path('timetable.php'))['signup']['per_address_per_minute'];
+            } finally {
+                putenv('SIGNUP_PER_ADDRESS_PER_MINUTE');
+                unset($_ENV['SIGNUP_PER_ADDRESS_PER_MINUTE'], $_SERVER['SIGNUP_PER_ADDRESS_PER_MINUTE']);
+            }
+        };
+
+        $this->assertSame(['' => 120, '0' => 120, 'abc' => 120, '-5' => 1, '200' => 200],
+            array_combine(['', '0', 'abc', '-5', '200'], array_map($limitWith, ['', '0', 'abc', '-5', '200'])));
+    }
+
     public function test_cors_exposes_retry_after(): void
     {
         $this->assertContains('Retry-After', config('cors.exposed_headers'));   // the pages read it cross-origin
