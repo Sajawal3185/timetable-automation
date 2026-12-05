@@ -385,29 +385,45 @@ addCourse();
       return;
     }
 
+    /* One request per course (the API saves one at a time). Each course is tried
+       even if an earlier one failed, and the message names every course: saved,
+       already saved, or not saved and why. Saving again is safe: courses already
+       in the record answer 409 and are left as they were. A 401 or 403 stops it,
+       since every later course would get the same answer. */
     $("save-semester").disabled = true;
     done.textContent = "Saving…";
-    let saved = 0;
-    const already = [];
+    const saved = [], already = [], failed = [];
+    let stoppedAt = -1;
     try {
-      for (const r of rows) {
+      for (const [i, r] of rows.entries()) {
         try {
           await N.api("/api/gpa/records", { method: "POST", body: {
             term, course_code: r.code, course_title: r.name, credit_hours: r.credits, grade: r.grade
           } });
-          saved++;
+          saved.push(r.code);
         } catch (err) {
-          if (err.status !== 409) throw err;
-          already.push(r.code);   // saved for this semester before: left as it was
+          // The backend's only 409 here is "This course is already saved for that term"
+          // (GpaController::addRecord, same term and course code for this student).
+          if (err.status === 409) already.push(r.code);
+          else {
+            failed.push(r.code + " (" + err.message + ")");
+            if (err.status === 401 || err.status === 403) { stoppedAt = i + 1; break; }
+          }
         }
       }
-    } catch (err) {
-      error.textContent = err.message;
     } finally {
       $("save-semester").disabled = false;
     }
-    done.textContent = ((saved ? "Saved " + saved + (saved === 1 ? " course" : " courses") + " for " + term + "." : "") +
-      (already.length ? " Already in your record for " + term + ": " + already.join(", ") + " (delete it below to change it)." : "")).trim();
+    const notTried = stoppedAt > 0 ? rows.slice(stoppedAt).map((r) => r.code) : [];
+    done.textContent = [
+      saved.length ? "Saved for " + term + ": " + saved.join(", ") + "." : "",
+      already.length ? "Already in your record for " + term + ": " + already.join(", ") + " (delete it below to change it)." : ""
+    ].filter(Boolean).join(" ");
+    if (failed.length) {
+      error.textContent = "Not saved: " + failed.join(", ") + "." +
+        (notTried.length ? " Not tried: " + notTried.join(", ") + "." : "") +
+        " Press Save again to retry them; the courses already saved are skipped.";
+    }
     await loadRecord();
   });
 
