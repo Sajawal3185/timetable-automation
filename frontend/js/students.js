@@ -69,8 +69,12 @@
     return [section ? section.name : null, dept ? dept.code : null].filter(Boolean).join(" · ");
   }
 
+  /* Only the newest search may draw the table: a slower, older one (the department
+     changed quickly twice) is dropped when it answers. True if this search drew it. */
+  let searchRun = 0;
   async function search(event) {
     if (event) event.preventDefault();
+    const run = ++searchRun;
     const params = new URLSearchParams({ role: "student", limit: String(PAGE + 1) });
     const q = $("stQuery").value.trim();
     if (q) params.set("search", q);
@@ -82,14 +86,17 @@
     try {
       rows = await NUML.api("/api/admin/users?" + params.toString());
     } catch (err) {
-      show(err.message, "error");
-      return;
-    } finally {
+      if (run !== searchRun) return false;
       $("stFind").disabled = false;
+      show(err.message, "error");
+      return false;
     }
+    if (run !== searchRun) return false;
+    $("stFind").disabled = false;
     render(rows.slice(0, PAGE));
     if (rows.length > PAGE) show("Showing the first " + PAGE + ". Type more of the name, email or roll number to narrow it down.");
     else show(rows.length === 1 ? "1 student found." : rows.length + " students found.");
+    return true;
   }
 
   function render(rows) {
@@ -124,7 +131,15 @@
     roll.placeholder = "Not set";
     roll.setAttribute("aria-label", "Roll number of " + u.name);
     const rollCell = el("td", "st-roll");
-    rollCell.append(roll, button("Save", () => saveRoll(u, roll.value.trim().toLowerCase() || null), true));
+    rollCell.append(roll, button("Save", () => {
+      const value = roll.value.trim().toLowerCase();
+      if (!value) {   // freeing a roll number goes through "Free it" and its confirm, never an empty Save
+        show(u.roll_number ? "Use Free it to remove a roll number." : "Type a roll number first.", "error");
+        roll.focus();
+        return;
+      }
+      saveRoll(u, value);
+    }, true));
     if (u.roll_number) {
       rollCell.appendChild(button("Free it", () => {
         if (window.confirm("Free roll number " + u.roll_number + " from " + u.name + "'s account?\n\n" +
@@ -164,7 +179,10 @@
       show(err.message, "error");   // 409: "That roll number belongs to another account"
       return;
     }
-    await search();
+    if (!(await search())) {   // saved, but the list didn't refresh: keep both facts on screen
+      show("Saved, but the list could not be refreshed: " + $("stMsg").textContent, "error");
+      return;
+    }
     show(value ? "Roll number of " + u.name + " is now " + value + "." : "Roll number freed from " + u.name + "'s account.", "ok");
   }
 
