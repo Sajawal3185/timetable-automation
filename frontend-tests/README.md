@@ -70,7 +70,7 @@ admin password that section 7 logs in with), so run a script whole, never one se
 
    ```bash
    npm install
-   npm test                                  # both scripts
+   npm test                                  # all three scripts, one after another
    TZ=UTC WITH_MAKEUPS=1 npm run timetable   # My Timetable with the makeup checks
    npm run tt-auth                           # the Timetable's staff login and forgot password
    ```
