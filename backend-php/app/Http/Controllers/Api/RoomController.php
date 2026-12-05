@@ -235,11 +235,6 @@ class RoomController extends Controller
     }
 
     /**
-     * "07:00" or "7:00" -> "07:00:00": a 24-hour time, as the page's time picker sends
-     * it (and as FastAPI read it); null if it isn't one. Not DayTime::parseTime(),
-     * which reads a timetable sheet's "7:00" as 7 PM.
-     */
-    /**
      * ?date= as given (its weekday must be ?day='s, if both are sent), or the next
      * $day on or after today. 422 for a mismatch.
      */
@@ -262,8 +257,11 @@ class RoomController extends Controller
     }
 
     /**
-     * "07:00" or "7:00" (24-hour; seconds, if sent, are dropped: rooms are booked
-     * by the minute). 00:00 to 23:59, so the end of the day is "23:59", not "24:00".
+     * "07:00" or "7:00" -> "07:00:00": a 24-hour time, as the page's time picker sends
+     * it (and as FastAPI read it); null if it isn't one. Seconds, if sent, are dropped
+     * (rooms are booked by the minute). 00:00 to 23:59, so the end of the day is
+     * "23:59", not "24:00". Not DayTime::parseTime(), which reads a timetable
+     * sheet's "7:00" as 7 PM.
      */
     private static function clockTime(string $text): ?string
     {
