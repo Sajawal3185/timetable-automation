@@ -71,7 +71,10 @@ admin password that section 7 logs in with), so run a script whole, never one se
 
    ```bash
    npm install
-   npm test                                  # both scripts
+   npm test                                  # every script in a row, on ONE database: only for a quick look,
+                                             # the later ones fail on accounts the earlier ones made
+                                             # (department.mjs creates new.teacher@numl.edu.pk). For a real
+                                             # run, give each script its own fresh database (above)
    TZ=UTC WITH_MAKEUPS=1 npm run timetable   # My Timetable with the makeup checks
    npm run tt-auth                           # the Timetable's staff login and forgot password
    ```

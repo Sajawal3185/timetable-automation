@@ -272,8 +272,8 @@
      (one step on the server), so this page is no longer theirs. */
   async function handOver(u) {
     if (!window.confirm("Make " + u.name + " the coordinator of " + dept.code + "?\n\n" +
-      "You will become a teacher straight away and can no longer open this page. Only " + u.name +
-      " or an admin can make you coordinator again.")) return;
+      "You will become a teacher straight away and can no longer open this page. Only the new " +
+      "coordinator or an admin can make you coordinator again.")) return;
     msg("dpStaffMsg", "Handing over…");
     try {
       await api.request("PUT", "/api/admin/users/" + u.id, { body: { role: "coordinator" } });
