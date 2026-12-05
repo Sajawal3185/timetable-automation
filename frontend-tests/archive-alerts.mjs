@@ -204,6 +204,16 @@ console.log("3. The other pages: the bell in the nav bar");
     check(!!slot && slot.nextElementSibling && slot.nextElementSibling.classList.contains("who") && !!bell(d), page + ": before the name");
     check(errors.length === 0, page + ": no page errors " + errors.join("; "));
   }
+
+  // Phones (Amna's review of #142): jsdom has no layout, so this checks the rule
+  // and the measurement; the 360 px look itself is the screenshot on the PR.
+  const { d } = await open("pastpapers.html", student, { wait: 1500 });
+  await until(() => !!bell(d));
+  const css = [...d.querySelectorAll("style")].map((s) => s.textContent).join("");
+  check(/@media \(max-width:480px\)\{\s*\.numl-bell-panel\{position:fixed;left:8px;right:8px/.test(css),
+    "at 480 px and narrower the list is fixed to both screen edges");
+  bell(d).click();
+  check(/^\d+px$/.test(d.documentElement.style.getPropertyValue("--numl-bell-top")), "opening it measures where the bell ends (--numl-bell-top)");
 }
 
 console.log("4. Mock mode: no bell");

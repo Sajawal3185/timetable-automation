@@ -5,7 +5,7 @@
    Admins come here from the admin login (?for=admin): the code goes to their
    personal email, and the page leads back to the admin login. (Another admin
    can't set an admin's password: #128 refuses it for any account with an email.)
-     1. They type their NUML email or ID.
+     1. They type their NUML email (students: email only, like the login).
         POST /api/auth/forgot-password always gives the same answer, so this
         page can't be used to check who is registered.
      2. They type the 6-digit code and a new password twice.
@@ -49,12 +49,16 @@
 
   if (S.mockNotice("fpDemo", [steps.id, steps.reset])) return;
 
-  /* ---- Step 1: email or ID ---------------------------------------------- */
+  /* ---- Step 1: the email ------------------------------------------------ */
   steps.id.addEventListener("submit", async (event) => {
     event.preventDefault();
     const msg = $("fpIdMsg");
     const typed = $("fpId").value.trim().toLowerCase();
-    if (!typed) { S.show(msg, "Enter your NUML email or ID.", true); return; }
+    if (!typed) { S.show(msg, "Enter your email.", true); return; }
+    if (!typed.includes("@")) {   // email only, as on the login (Amna's review of #133)
+      S.show(msg, "Type your email (like numl-f24-26789@numls.edu.pk), not a roll number or ID.", true);
+      return;
+    }
 
     const btn = $("fpIdBtn");
     btn.disabled = true;
