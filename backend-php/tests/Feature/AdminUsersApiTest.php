@@ -92,7 +92,9 @@ class AdminUsersApiTest extends TestCase
 
         // the total counts the matches, not the page
         $this->getJson('/api/admin/users?search=teacher&limit=1')->assertOk()->assertHeader('X-Total-Count', '2')->assertJsonCount(1);
-        $this->getJson('/api/admin/users?search=teacher&skip=1&limit=1')->assertOk()->assertJsonPath('0.name', 'Wow! Teacher');
+        // the two pages hold both, whichever order the collation gives "Wow " and "Wow!" (SQLite vs MySQL)
+        $this->assertEqualsCanonicalizing(['Wow Teacher', 'Wow! Teacher'],
+            [...$names('search=teacher&limit=1'), ...$names('search=teacher&skip=1&limit=1')]);
     }
 
     public function test_only_admins_use_the_users_screen(): void
