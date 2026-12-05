@@ -46,7 +46,22 @@ console.log("1. The admin's Students page");
   $(d, "stDept").dispatchEvent(new w.Event("change"));
   await until(() => names(d).join() === "Hina Malik");
   check(names(d).join() === "Hina Malik", "CS only: " + names(d).join(", "));
+
+  // a slow, older search can't overwrite a newer one (review of #148)
+  const realFetch = w.fetch;
+  w.fetch = (url, opts) => (/department_id=/.test(String(url)) ? sleep(700).then(() => realFetch(url, opts)) : realFetch(url, opts));
   $(d, "stDept").value = "";
+  $(d, "stDept").dispatchEvent(new w.Event("change"));
+  await until(() => names(d).length === 3);
+  $(d, "stDept").value = cs.value;                       // slow: CS only
+  $(d, "stDept").dispatchEvent(new w.Event("change"));
+  await sleep(50);
+  $(d, "stDept").value = "";                             // fast: everyone, the newest choice
+  $(d, "stDept").dispatchEvent(new w.Event("change"));
+  await sleep(1100);
+  w.fetch = realFetch;
+  check(names(d).length === 3 && /3 students found/.test(text(d, "stMsg")),
+    "the older CS search answered last and was dropped: " + names(d).join(", "));
 
   // a roster account with no email: the admin sets a password, and it works
   await find(w, d, "9244331");
@@ -85,6 +100,11 @@ console.log("1. The admin's Students page");
   check(/That roll number belongs to another account/.test(text(d, "stMsg")), "a clash: " + text(d, "stMsg"));
 
   await find(w, d, "hassan");
+  rowOf(d, "Ali Hassan").querySelector(".st-roll input").value = "  ";
+  buttonIn(rowOf(d, "Ali Hassan"), "Save").click();
+  check(/Use Free it to remove a roll number/.test(text(d, "stMsg")), "an empty Save frees nothing: " + text(d, "stMsg"));
+  check((await userBy(admin.token, "hassan")).roll_number === "se-1111111", "the server still has it");
+
   buttonIn(rowOf(d, "Ali Hassan"), "Free it").click();   // confirm() says yes in the tests
   await until(() => /freed/.test(text(d, "stMsg")));
   check((await userBy(admin.token, "hassan")).roll_number === null, "freed on the server");
