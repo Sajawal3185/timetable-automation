@@ -18,6 +18,7 @@ use App\Services\EmailSender;
 use App\Services\Security;
 use App\Support\Identifiers;
 use App\Support\Roles;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -49,7 +50,12 @@ class SignupController extends Controller
 
     private const ROLL_TAKEN = 'This roll number already has an account. Log in instead, or ask an admin if it is not yours.';
 
-    private const SIGNUP_EXPIRED ='This signup has expired. Start again.';
+    private const SIGNUP_EXPIRED = 'This signup has expired. Start again.';
+
+    private const BUSY = 'The server is busy right now. Try the same code again in a moment.';
+
+    /** verify() retries a deadlock this many times in all (DB::transaction attempts). */
+    public const VERIFY_ATTEMPTS = 3;
 
     private const CANT_SEND = "We couldn't send the email right now. Try again in a minute.";
 
@@ -150,6 +156,12 @@ class SignupController extends Controller
         }
 
         try {
+            // 3 attempts: MySQL may pick this insert as a deadlock victim because of a
+            // signup for ANOTHER email touching the same index pages. That is no reason
+            // to tell this person their email is taken, so Laravel retries it (review
+            // of #128). The pending row is deleted with a query, not $pending->delete():
+            // after a rolled-back attempt the model already thinks it is gone, and a
+            // retry would skip the delete.
             $user = DB::transaction(function () use ($pending, $code) {
                 $user = new User;
                 $user->forceFill([
@@ -159,21 +171,24 @@ class SignupController extends Controller
                     'department_id' => $pending->department_id, 'section_id' => $pending->section_id,
                     'roll_number' => $pending->roll_number, 'sys_id' => $pending->sys_id, 'is_active' => true,
                 ])->save();
-                $pending->delete();
+                PendingSignup::where('email', $pending->email)->delete();
                 EmailCodes::consume($code);   // single use; 400 and a rollback if a resend replaced it
 
                 return $user->fresh();
-            });
-        } catch (QueryException $e) {
+            }, self::VERIFY_ATTEMPTS);
+        } catch (UniqueConstraintViolationException) {
             // Another verify won the race; the unique indexes on email, identifier
-            // and roll_number turned this one away. Say which. Two verifies mostly just
-            // wait on those indexes, but MySQL may still pick one as a deadlock victim
-            // (as in signup and resend): that is the same race, not a server error.
-            if (! $e instanceof UniqueConstraintViolationException && ! $this->causedByConcurrencyError($e)) {
-                throw $e;
-            }
+            // and roll_number turned this one away. Say which.
             abort(409, $pending->roll_number !== null && $this->rollTaken($pending->roll_number)
                 ? self::ROLL_TAKEN : self::ALREADY_REGISTERED);
+        } catch (QueryException|DeadlockException $e) {
+            // Still a deadlock after every attempt: the database is busy, not the email
+            // taken. Nothing was saved (the code and the signup are still there), so
+            // the same code works on the next try. Anything else is a bug.
+            if (! $this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
+            abort(503, self::BUSY);
         }
 
         return $this->loggedIn($user);
