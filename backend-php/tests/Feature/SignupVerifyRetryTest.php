@@ -20,8 +20,10 @@ use Tests\TestCase;
  *
  * No outer test transaction here: inside one, DB::transaction is nested, and
  * Laravel never retries a nested transaction (it throws DeadlockException).
- * Instead each test migrates its own new in-memory database (a new app opens a
- * new :memory: connection), so nothing leaks between tests either.
+ * Instead each test starts from migrate:fresh and ends with it. On SQLite each
+ * test has its own :memory: database anyway; on MySQL (CI) the database is
+ * shared and these rows are committed, so the closing migrate:fresh leaves it
+ * empty for the test classes that run after this one.
  */
 class SignupVerifyRetryTest extends TestCase
 {
@@ -38,7 +40,13 @@ class SignupVerifyRetryTest extends TestCase
     /** Replaces RefreshDatabase's shared, transaction-wrapped connection. */
     public function refreshDatabase(): void
     {
-        $this->artisan('migrate');
+        $this->artisan('migrate:fresh');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->artisan('migrate:fresh');   // committed rows must not reach the next test class
+        parent::tearDown();
     }
 
     protected function setUp(): void
