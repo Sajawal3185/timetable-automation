@@ -137,10 +137,24 @@
     window.location.href = target;
   }
 
-  /* Protected page + no session -> login. replace() so Back does not loop. */
+  /* Who has Archive pages at all. A teacher's or HOD's session saved before the
+     Archive became students + admins only (an old login, another tab) would
+     only get 403s from the server here (review of #133). */
+  const ARCHIVE_ROLES = ["student", "admin"];
+
+  /* Protected page + no session -> login. replace() so Back does not loop.
+     A staff session is dropped and sent to the student login, which points
+     them to the Timetable (?staff=1). Only the Archive's own keys go: the
+     Timetable's session (ttAuthToken) is not touched. */
   function requireLogin() {
-    if (!getUser() || !localStorage.getItem(TOKEN_KEY)) {
+    const user = getUser();
+    if (!user || !localStorage.getItem(TOKEN_KEY)) {
       window.location.replace(loginPage());
+      return false;
+    }
+    if (!ARCHIVE_ROLES.includes(user.role)) {
+      clearSession();
+      window.location.replace(PAGES.login + "?staff=1");
       return false;
     }
     return true;

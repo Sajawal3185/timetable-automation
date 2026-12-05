@@ -17,7 +17,7 @@ mock login hashes passwords with `crypto.subtle`, which browsers only allow on
 |---|---|---|
 | Pages | `html/*.html` | `html/timetable/*.html` |
 | Scripts | `js/common.js` + page scripts | `js/timetable/*.js` (never loads `common.js`) |
-| Login | students: NUML email or ID; admins: their own page | roll number / staff ID (`identifier`) + password |
+| Login | students: NUML email only (never a roll number or ID); admins: their own page | roll number / staff ID (`identifier`) + password |
 | Browser storage | `numlToken` + `numlUser` | `ttAuthToken` (the JWT only, no profile) |
 
 The landing page (`index.html`) and the Archive dashboard each have one link to

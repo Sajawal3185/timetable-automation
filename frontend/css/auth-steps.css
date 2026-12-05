@@ -7,6 +7,13 @@
    not changed: everything here is scoped by the auth-steps body class.
    ========================================================= */
 
+/* In the page for password managers (they skip inputs with `hidden`), out of
+   sight and out of the tab order for everyone else. */
+body.auth-steps .visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
 /* Tall forms (signup) scroll instead of being cut off on short screens */
 body.auth-page.auth-steps { padding: 24px 16px; }
 
