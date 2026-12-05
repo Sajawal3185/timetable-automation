@@ -99,6 +99,12 @@ The database starts empty. Load the demo accounts and timetable **from your
 laptop against the staging database** (free Render services have no Shell tab).
 In PowerShell, from `backend-php/`:
 
+**Wait for the Timetable's coordinator pages before seeding.** The seed makes a
+coordinator (`crd-100302`), and until the frontend that knows that role (#139) is
+live, that account would see "has no timetable page" after logging in. Deploys
+never seed by themselves (`docker/start.sh` only migrates), so run this only
+after #139 is merged and on Netlify.
+
 ```
 $env:DB_CONNECTION="mysql"; $env:DB_URL="<the timetable_php URI>"; $env:DB_SSL_CA="<path to ca.pem>"
 $env:SEED_PASSWORD="<8+ characters, shared with the team privately>"
