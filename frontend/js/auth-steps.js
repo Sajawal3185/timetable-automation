@@ -19,6 +19,7 @@
     STUDENT_DOMAINS: Object.freeze(["numls.edu.pk", "numlit.edu.pk"]),
     ROLL_NUMBER: /^[a-z]{2,4}-\d{6,8}$/,   // Identifiers::ROLL_NUMBER_PATTERN
     MIN_PASSWORD: NUML.MIN_PASSWORD,      // 8
+    ADMIN_MIN_PASSWORD: 12,               // Security::ADMIN_MIN_PASSWORD (#132)
     MAX_PASSWORD: 72,                     // bytes: bcrypt's limit, which the backend enforces
     CODE_LENGTH: 6,
     RESEND_SECONDS: 60
@@ -52,12 +53,13 @@
     return "Signup is for students. Use your NUML student email (ending in @numls.edu.pk or @numlit.edu.pk).";
   }
 
-  /* The backend's password rules: at least 8 characters (Laravel's min:8
+  /* The backend's password rules: at least 8 characters (12 for an admin, on
+     the admin forgot page: pass RULES.ADMIN_MIN_PASSWORD as min) (Laravel's min
      counts letters, so an emoji is one) and at most 72 BYTES, bcrypt's limit
      (backend MaxBytes). The two differ for anything but plain English: an Urdu
      letter is 2 bytes in UTF-8, an emoji 4. So the messages say which one. */
-  function passwordError(pw, pw2) {
-    if (Array.from(pw).length < RULES.MIN_PASSWORD) return "Password must be at least " + RULES.MIN_PASSWORD + " characters.";
+  function passwordError(pw, pw2, min = RULES.MIN_PASSWORD) {
+    if (Array.from(pw).length < min) return "Password must be at least " + min + " characters.";
     if (new TextEncoder().encode(pw).length > RULES.MAX_PASSWORD) {
       return "That password is too long. It can be up to " + RULES.MAX_PASSWORD + " bytes: an English letter, digit or " +
         "symbol is 1, an Urdu letter 2, an emoji 4.";
