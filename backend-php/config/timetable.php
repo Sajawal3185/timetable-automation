@@ -78,9 +78,10 @@ return [
         // 3 or 4 requests (signup, verify, often a resend), so 120 lets about 30
         // students a minute through. Per email there are tighter limits anyway
         // (one code a minute, 5 wrong tries an hour).
-        // Set but empty (or 0, or junk) on Render would be (int) '' = 0, a limit that
-        // refuses every signup; it falls back to 120 instead (review of #128).
-        'per_address_per_minute' => max(1, (int) env('SIGNUP_PER_ADDRESS_PER_MINUTE') ?: 120),
+        // Anything but a whole number above 0 falls back to 120 (review of #128):
+        // set but empty, 0 or junk would be (int) 0, a limit that refuses every
+        // signup, and a negative number would have become a limit of 1 a minute.
+        'per_address_per_minute' => (fn (int $n) => $n > 0 ? $n : 120)((int) env('SIGNUP_PER_ADDRESS_PER_MINUTE')),
     ],
 
     // --- File uploads (exam papers, lecture materials) ----------------------
