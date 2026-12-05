@@ -84,7 +84,7 @@ at most 150 (the column sizes; **PHP only**: Python has no cap).
 | Status | Body |
 |---|---|
 | 201 | `{UserOut}` |
-| 400 | `"role must be one of: coordinator, hod, teacher"`, `"department_id is required when role is hod"` (or `coordinator`), or `"Department not found"` |
+| 400 | `"role must be one of: teacher, hod, coordinator"`, `"department_id is required when role is hod"` (or `coordinator`), or `"Department not found"` |
 | 401 | no token or bad token (as for `/me`) |
 | 403 | `{"detail": "You do not have permission for this action"}`: logged in, but not an admin |
 | 409 | `{"detail": "Identifier already exists"}` (after trimming and lowercasing), also when two requests create it at once; or `"SE already has a HOD (Ms. Sara Khan). Change them back to teacher first."` (or coordinator) |

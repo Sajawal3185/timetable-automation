@@ -90,7 +90,7 @@ class TimetableController extends Controller
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
         if (! in_array(strtolower(pathinfo($originalName, PATHINFO_EXTENSION)), SheetReader::EXTENSIONS, true)) {
-            abort(400, 'Upload an .xlsx, .csv or .pdf file');
+            abort(400, 'Upload an .xlsx, .xls, .csv or .pdf file');
         }
         $code = strtoupper(trim($request->input('department_code')));
         if (! in_array($code, TimetableParser::DEPARTMENTS, true)) {
