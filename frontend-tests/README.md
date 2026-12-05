@@ -23,6 +23,7 @@ admin password that section 7 logs in with), so run a script whole, never one se
    export DB_URL= DB_SSL_CA= DB_CONNECTION=sqlite DB_DATABASE=/tmp/fe-test.sqlite \
           UPLOAD_DISK=local EMAIL_PROVIDER=console LOG_CHANNEL=single SEED_PASSWORD=frontend-test-1
    rm -f /tmp/fe-test.sqlite && touch /tmp/fe-test.sqlite
+   : > storage/logs/laravel.log   # empty the log: the scripts read codes from it
    php artisan migrate --seed --force
    php artisan admin:create test.admin@gmail.com "Test Admin"   # password: frontend-test-1
    php artisan serve --port=8124

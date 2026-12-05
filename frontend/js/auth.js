@@ -19,18 +19,23 @@
   const side = loginForm.dataset.side === "admin" ? "admin" : "student";
   const msg = document.getElementById("msg");
 
-  /* Who may use this page; null = yes, otherwise {text, link?, label?}. */
+  /* Who may use this page; null = yes, otherwise {text, link?, label?}.
+     Each wrong role is sent to ITS page, from either login (review of #133):
+     a student to the student login, an admin to the admin login, and staff
+     (teacher, HOD) to the Timetable, which is where their accounts work. */
+  const STAFF_TEXT = "Teachers and HODs use the Timetable.";
   function refusal(role) {
-    if (side === "admin") {
-      return role === "admin" ? null
-        : { text: "This login is for admins. ", link: NUML.PAGES.login, label: "Students log in here →" };
+    if (role === (side === "admin" ? "admin" : "student")) return null;
+    if (role === "student") {
+      return { text: "This login is for admins. ", link: NUML.PAGES.login, label: "Students log in here →" };
     }
-    if (role === "student") return null;
     if (role === "admin") {
       return { text: "Admin accounts log in on the admin page. ", link: NUML.PAGES.adminLogin, label: "Admins log in here →" };
     }
-    // teacher / hod: they have Timetable accounts, not Archive ones
-    return { text: "The Archive is for students. Teachers and HODs use the Timetable.", link: NUML.PAGES.timetableLogin, label: " Open the Timetable →" };
+    return {
+      text: (side === "admin" ? "This login is for admins. " : "The Archive is for students. ") + STAFF_TEXT,
+      link: NUML.PAGES.timetableLogin, label: " Open the Timetable →"
+    };
   }
 
   function showError(text, link, label) {
@@ -42,6 +47,13 @@
       a.textContent = label;
       msg.appendChild(a);
     }
+  }
+
+  // Sent here because the saved session was a teacher's or HOD's (common.js
+  // requireLogin): say where their account works.
+  if (new URLSearchParams(window.location.search).get("staff") === "1") {
+    const no = refusal("teacher");
+    showError(no.text, no.link, no.label);
   }
 
   // Already logged in on THIS side? Skip the form. (A session from the other
