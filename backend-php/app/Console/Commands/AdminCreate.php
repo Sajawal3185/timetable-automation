@@ -10,6 +10,7 @@ use App\Support\Identifiers;
 use App\Support\Roles;
 use Illuminate\Console\Command;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -105,6 +106,8 @@ class AdminCreate extends Command
             return self::FAILURE;
         }
 
+        // In the log of the machine that ran it (see admin:reset-password); never the password.
+        Log::info('Admin created from the command line', ['user_id' => $user->id, 'email' => $email]);
         $this->info("Admin #{$user->id} created: $email. Log in on the admin login page.");
 
         return self::SUCCESS;
