@@ -36,6 +36,10 @@ console.log("1. The Timetable login is for staff");
     const r = await ttLogin(who);
     check(!!r.w.localStorage.getItem("ttAuthToken") && !r.w.localStorage.getItem("numlToken"), `${who} logs in on the Timetable only`);
   }
+  // jsdom can't follow location.replace(), so the start page is checked where the login takes it from.
+  const c = await ttLogin("crd-100302");
+  check(c.w.TT_CONFIG.START_PAGE.coordinator === "department.html" && !/error/.test(c.d.getElementById("ttLoginMsg").className),
+    "a coordinator's login goes to department.html (START_PAGE), no error");
   const bad = await ttLogin("tr-100201", "wrong-password");
   check(bad.msg === "Wrong email/ID or password.", "wrong password: " + bad.msg);
 }
@@ -51,11 +55,93 @@ console.log("2. A student is handed to the Archive, not asked to log in again");
     { headers: { Authorization: "Bearer " + r.w.localStorage.getItem("numlToken") } });
   check(me.status === 200, "that token works on the Archive's side");
 
-  // An old Timetable-only session opening a Timetable page: handed over the same way.
-  const old = await open("timetable/timetable.html", "se-9244330", { side: "timetable", wait: 2000 });
-  const u2 = JSON.parse(old.w.localStorage.getItem("numlUser") || "null");
-  check(u2 && u2.role === "student" && !old.w.localStorage.getItem("ttAuthToken"), "an old student session is handed over too");
-  check(!old.d.querySelector(".tt-class"), "no timetable rendered on the staff page");
+  // An old Timetable-only session opening any Timetable page: handed over the same
+  // way, with the very same token (Amna's review of #135).
+  const s = await login("se-9244330");
+  for (const page of ["timetable.html", "makeup.html", "swaps.html", "swap-approvals.html", "admin.html"]) {
+    const old = await open("timetable/" + page, s, { side: "timetable", wait: 2000 });
+    const u2 = JSON.parse(old.w.localStorage.getItem("numlUser") || "null");
+    check(u2 && u2.role === "student" && !old.w.localStorage.getItem("ttAuthToken") &&
+      old.w.localStorage.getItem("numlToken") === s.token, `${page}: an old student session is handed over, same token`);
+    check(!old.d.querySelector(".tt-class"), "  nothing of the staff page is rendered");
+  }
+}
+
+console.log("2b. The login hands over the exact token it was given (Amna's review of #135)");
+{
+  let issued = null;
+  const { w, d } = await open("timetable/timetable-login.html", null, { wait: 800, setup(w) {
+    const real = w.fetch;
+    w.fetch = async (u, o) => {
+      const res = await real(u, o);
+      if (/\/api\/auth\/login$/.test(String(u)) && res.ok) issued = (await res.clone().json()).token;
+      return res;
+    };
+  } });
+  $(d, "identifier").value = "se-9244330";
+  $(d, "password").value = "frontend-test-1";
+  submit(w, $(d, "ttLoginForm"));
+  for (let i = 0; i < 60 && !w.localStorage.getItem("numlToken"); i++) await sleep(100);
+  check(!!issued && w.localStorage.getItem("numlToken") === issued, "numlToken is the token the login answered with");
+}
+
+console.log("2c. tt-api.js: what counts as an answer (Amna's review of #135)");
+{
+  let reply = null;   // (url, options) -> Promise<Response>; null = the real server
+  const sent = [];
+  const { w } = await open("timetable/timetable-login.html", null, { wait: 800, setup(w) {
+    const real = w.fetch;
+    w.fetch = (u, o) => { if (!reply) return real(u, o); sent.push({ url: String(u), headers: (o && o.headers) || {} }); return reply(u, o); };
+  } });
+  const json = (status, body) => () => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+  const raw = (status, body) => () => Promise.resolve(new Response(body, { status }));
+  const outcome = (p) => p.then((data) => ({ ok: true, data }), (e) => ({ ok: false, status: e.status, message: e.message }));
+  const ask = (opts) => outcome(w.TTApi.request("GET", "/api/rooms", opts));
+
+  reply = raw(200, "");
+  let r = await ask();
+  check(!r.ok && r.status === 0 && /unexpected answer/.test(r.message), "an empty 200 is not a success: " + r.message);
+  reply = () => Promise.resolve(new Response(null, { status: 204 }));
+  r = await outcome(w.TTApi.request("DELETE", "/api/events/1"));
+  check(r.ok && r.data === null, "a 204 No Content is (the deletes)");
+  reply = raw(200, "<!doctype html><title>Netlify</title>");
+  r = await ask();
+  check(!r.ok && /unexpected answer/.test(r.message) && !/</.test(r.message), "an HTML 200 is not a success, and no HTML is shown");
+  reply = raw(200, "OK");
+  r = await ask();
+  check(!r.ok && /unexpected answer/.test(r.message), "plain text 200 is not a success either");
+
+  reply = json(422, { message: "The name field is required.", errors: { name: ["The name field is required."] } });
+  r = await ask();
+  check(!r.ok && r.status === 422 && r.message === "Please check the form: The name field is required.", "Laravel's own 422 shape: " + r.message);
+  reply = json(422, { detail: [{ loc: ["body", "end"], msg: "must be after start" }] });
+  r = await ask();
+  check(r.message === "Please check the form: end: must be after start", "a list of {loc, msg}: " + r.message);
+  reply = json(409, { detail: { message: "Clash with BSSE-5A", conflicts: [] } });
+  r = await ask();
+  check(r.status === 409 && r.message === "Clash with BSSE-5A", "an object detail (the swap 409): " + r.message);
+  reply = json(403, { detail: "Students can only see their own section's classes" });
+  r = await ask();
+  check(r.message === "Not allowed: Students can only see their own section's classes", "a string detail: " + r.message);
+  reply = raw(500, "<html>Server Error</html>");
+  r = await ask();
+  check(r.status === 500 && /^Server error \(500\)/.test(r.message), "a 500 HTML page: " + r.message);
+
+  reply = (u, o) => new Promise((resolve, reject) => o.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  r = await ask({ timeoutMs: 50 });
+  check(!r.ok && r.status === 0 && /took too long/.test(r.message), "no answer in time: " + r.message);
+  reply = () => Promise.reject(new TypeError("fetch failed"));
+  r = await ask();
+  check(!r.ok && r.status === 0 && /Cannot reach the server/.test(r.message), "no network: " + r.message);
+
+  w.localStorage.setItem("ttAuthToken", "stale-token");
+  reply = json(202, { detail: "sent" });
+  sent.length = 0;
+  await outcome(w.TTApi.request("POST", "/api/auth/forgot-password", { public: true, body: { identifier: "x@numl.edu.pk" } }));
+  await outcome(w.TTApi.request("GET", "/api/rooms"));
+  check(!("Authorization" in sent[0].headers), "a public call (forgot password) sends no Authorization");
+  check(sent[1].headers.Authorization === "Bearer stale-token", "a normal call sends the token");
+  reply = null;
 }
 
 console.log("3. Staff pages still work for staff");
@@ -76,11 +162,14 @@ console.log("4. Forgot password for staff");
   check(hrefs.includes("../forgot-password.html"), "students are pointed to the Archive's forgot page");
 
   $(d, "fpId").value = ADMIN;
-  submit(w, $(d, "fpIdStep")); await sleep(1500);
+  submit(w, $(d, "fpIdStep"));
+  // until the page answers: sending the email can take a few seconds
+  for (let i = 0; i < 100 && $(d, "fpResetStep").hidden && /^(Sending…)?$/.test(text(d, "fpIdMsg")); i++) await sleep(100);
   check(!$(d, "fpResetStep").hidden, "code + new password step: " + text(d, "fpIdMsg"));
   $(d, "fpCode").value = lastCode(ADMIN);
   $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
-  submit(w, $(d, "fpResetStep")); await sleep(1500);
+  submit(w, $(d, "fpResetStep"));
+  for (let i = 0; i < 100 && $(d, "fpDone").hidden && !/error/.test($(d, "fpResetMsg").className); i++) await sleep(100);
   check(!$(d, "fpDone").hidden, "password changed: " + text(d, "fpResetMsg"));
   check(errors.length === 0, "no page errors " + errors.join("; "));
   const r = await ttLogin(ADMIN, NEW);
@@ -238,6 +327,45 @@ console.log("6. A coordinator gets the department pages");
   const adm = await open("timetable/admin.html", "adm-100001", { side: "timetable", wait: 2500 });
   check(/NUML Archive/.test(adm.d.querySelector(".tt-logo").textContent), "an admin's logo still leads to the Archive");
   check(c.errors.length === 0, "no page errors " + c.errors.join("; "));
+}
+
+console.log("6b. A coordinator decides their own department's swaps only (Amna's review of #139)");
+{
+  const call = async (method, path, token, body) => {
+    const r = await fetch(API + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", Accept: "application/json" },
+      body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  };
+  // Dr. Ahmed Raza (SE) asks for the demo's clean swap: Wed 10:00 SE-311 (5A) <-> Wed 08:30 SE-315 (5B).
+  const teacher = await login("tr-100201");
+  const entries = (await call("GET", "/api/timetable?day=Wednesday", teacher.token)).data;
+  const at = (hhmm) => entries.find((e) => e.start_time.startsWith(hhmm));   // only SE has Wednesday 08:30 and 10:00
+  const asked = await call("POST", "/api/swap-requests", teacher.token, { entry_id: at("10:00").id, target_entry_id: at("08:30").id, reason: "Clinic" });
+  check(asked.status === 201, "an SE swap request is pending: " + asked.status);
+
+  // A CS coordinator (made here; the demo has none) neither sees nor decides it.
+  const admin = await login("adm-100001");
+  const cs = (await call("GET", "/api/departments", admin.token)).data.find((x) => x.code === "CS");
+  const made = await call("POST", "/api/auth/users", admin.token,
+    { name: "Ms. CS Coordinator", identifier: "crd.cs@numl.edu.pk", password: "frontend-test-1", role: "coordinator", department_id: cs.id });
+  check(made.status === 201, "a CS coordinator exists: " + made.status);
+  const other = await open("timetable/swap-approvals.html", "crd.cs@numl.edu.pk", { side: "timetable", wait: 2500 });
+  check(!other.d.querySelector("#apprList button") && /^0 pending requests in your department/.test(text(other.d, "apprSummary")),
+    "the CS coordinator's page lists nothing from SE: " + text(other.d, "apprSummary"));
+  const csToken = other.w.localStorage.getItem("ttAuthToken");
+  check((await call("POST", `/api/swap-requests/${asked.data.id}/approve`, csToken, {})).status === 403, "  and the API refuses their approve (403)");
+  check((await call("POST", `/api/swap-requests/${asked.data.id}/reject`, csToken, { note: "no" })).status === 403, "  and their reject (403)");
+
+  // SE's coordinator sees it and approves it from the page.
+  const own = await open("timetable/swap-approvals.html", "crd-100302", { side: "timetable", wait: 2500 });
+  const approve = [...own.d.querySelectorAll("#apprList button")].find((b) => b.textContent === "Approve");
+  check(!!approve && /^1 pending request in your department/.test(text(own.d, "apprSummary")), "SE's coordinator sees it: " + text(own.d, "apprSummary"));
+  approve.click();
+  for (let i = 0; i < 40 && !/approved/i.test(own.d.body.textContent); i++) await sleep(100);
+  await sleep(300);
+  const mine = (await call("GET", "/api/swap-requests", teacher.token)).data.find((s) => s.id === asked.data.id);
+  check(mine && mine.status === "approved", "approved from the page: " + (mine && mine.status));
+  check(own.errors.length === 0 && other.errors.length === 0, "no page errors " + own.errors.concat(other.errors).join("; "));
 }
 
 console.log("7. Lock vs per-address limit, and the 429 wording");

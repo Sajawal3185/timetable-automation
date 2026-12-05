@@ -219,6 +219,87 @@ console.log("3. An admin picks the department");
   check(!rows(d, "dpRoomsTable").some((tr) => /R-950|SE-LAB-9/.test(tr.cells[0].textContent)), "no SE rooms left");
 }
 
+console.log("3b. A check that answers after the file, kind or department changed is dropped (Amna's review of #141)");
+{
+  // Every import answer is held back until the test lets it through.
+  const held = [];
+  const { w, d, errors } = await open("timetable/department.html?department=" + se.id, "adm-100001", { side: "timetable", wait: 2000,
+    setup(w) {
+      const real = w.fetch;
+      w.fetch = (u, o) => (/\/import(\/|$)/.test(String(u)) ? new Promise((res) => held.push(() => res(real(u, o)))) : real(u, o));
+    } });
+  await until(() => rows(d, "dpStaffTable").length > 0);
+  [...d.querySelectorAll(".dp-tab")].find((t) => t.textContent === "Uploads").click();
+  $(d, "dpKind").value = "sections";
+  $(d, "dpKind").dispatchEvent(new w.Event("change"));
+  const good = "Section,Semester,Students\nBSSE-9D,9,30\n";
+  const late = async (change, what) => {
+    chooseFile(w, d, "sections.csv", good);
+    submit(w, $(d, "dpUploadForm"));
+    await until(() => held.length > 0);
+    check($(d, "dpSave").disabled, `${what}: Save stays closed while the check runs`);
+    await change();
+    held.splice(0).forEach((go) => go());   // the old check answers now
+    await sleep(1500);
+    check($(d, "dpSave").disabled && !$(d, "dpReportCard"), `${what}: its late answer opens nothing and shows no report`);
+  };
+  await late(() => chooseFile(w, d, "other.csv", "Section,Semester,Students\nBSSE-9E,9,30\n"), "another file");
+  await late(() => { $(d, "dpKind").value = "courses"; $(d, "dpKind").dispatchEvent(new w.Event("change")); }, "another kind");
+  $(d, "dpKind").value = "sections";
+  $(d, "dpKind").dispatchEvent(new w.Event("change"));
+  await late(async () => {
+    const cs = [...$(d, "dpDept").options].find((o) => /\(CS\)/.test(o.textContent));
+    $(d, "dpDept").value = cs.value;
+    $(d, "dpDept").dispatchEvent(new w.Event("change"));
+    await until(() => /Computer Science/.test(text(d, "dpTitle")));
+  }, "another department");
+  const sections = (await api("GET", "/api/sections", admin.token)).data;
+  check(!sections.some((s) => /BSSE-9D|BSSE-9E/.test(s.name)), "nothing was saved");
+  check(errors.length === 0, "no page errors " + errors.join("; "));
+}
+
+console.log("3c. An admin moves rooms between shared and a department, and runs university-wide events (Amna's review of #141)");
+{
+  const { w, d, errors } = await open("timetable/department.html?department=" + se.id, "adm-100001", { side: "timetable", wait: 2000 });
+  await until(() => rows(d, "dpStaffTable").length > 0);
+  [...d.querySelectorAll(".dp-tab")].find((t) => t.textContent === "Rooms").click();
+  await until(() => !!rowOf(d, "dpRoomsTable", "Lab-2"));
+  const room = () => rowOf(d, "dpRoomsTable", "Lab-2");
+  const lab2 = async () => (await api("GET", "/api/rooms?limit=500", admin.token)).data.find((r) => r.name === "Lab-2");
+  check(room().cells[4].textContent === "Shared" && !!room().querySelector("input[type=number]"), "an admin may edit a shared room");
+  room().querySelector("input[type=number]").value = "32";
+  buttonIn(room(), "Save").click();
+  await until(() => /Lab-2 saved/.test(text(d, "dpRoomsMsg")));
+  check((await lab2()).capacity === 32, "the shared room's capacity is saved: 32");
+  buttonIn(room(), "Give to SE").click();
+  await until(() => /Lab-2 belongs to SE now/.test(text(d, "dpRoomsMsg")));
+  check((await lab2()).department_id === se.id && room().cells[4].textContent === "SE", "Give to SE: the room is SE's");
+  buttonIn(room(), "Make shared").click();
+  await until(() => /Lab-2 is a shared room now/.test(text(d, "dpRoomsMsg")));
+  check((await lab2()).department_id === null && room().cells[4].textContent === "Shared", "Make shared: shared again");
+
+  [...d.querySelectorAll(".dp-tab")].find((t) => t.textContent === "Events").click();
+  $(d, "dpEvTitle").value = "University sports week"; $(d, "dpEvStart").value = "2026-12-21"; $(d, "dpEvEnd").value = "2026-12-24";
+  $(d, "dpEvWide").checked = true;
+  submit(w, $(d, "dpEventForm"));
+  await until(() => !!rowOf(d, "dpEventsTable", "University sports week"));
+  const ev = rowOf(d, "dpEventsTable", "University sports week");
+  check(!!ev && ev.cells[4].textContent === "Whole university", "a university-wide event is added");
+  const stored = async (title) => (await api("GET", "/api/events?limit=500", admin.token)).data.find((e) => e.title === title);
+  check((await stored("University sports week")).department_id === null, "  stored with no department");
+  buttonIn(ev, "Edit").click();
+  check($(d, "dpEvWide").checked && $(d, "dpEvTitle").value === "University sports week", "Edit fills the form, university-wide ticked");
+  $(d, "dpEvTitle").value = "University sports gala";
+  submit(w, $(d, "dpEventForm"));
+  await until(() => !!rowOf(d, "dpEventsTable", "University sports gala"));
+  const edited = await stored("University sports gala");
+  check(!!edited && edited.department_id === null && edited.end_date === "2026-12-24", "edited, still university-wide");
+  buttonIn(rowOf(d, "dpEventsTable", "University sports gala"), "Delete").click();
+  await until(() => !rowOf(d, "dpEventsTable", "University sports gala"));
+  check(!(await stored("University sports gala")), "deleted");
+  check(errors.length === 0, "no page errors " + errors.join("; "));
+}
+
 console.log("4. The coordinator hands over and becomes a teacher");
 {
   const coordinator = await login("crd-100302");
