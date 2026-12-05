@@ -36,6 +36,10 @@ console.log("1. The Timetable login is for staff");
     const r = await ttLogin(who);
     check(!!r.w.localStorage.getItem("ttAuthToken") && !r.w.localStorage.getItem("numlToken"), `${who} logs in on the Timetable only`);
   }
+  // jsdom can't follow location.replace(), so the start page is checked where the login takes it from.
+  const c = await ttLogin("crd-100302");
+  check(c.w.TT_CONFIG.START_PAGE.coordinator === "department.html" && !/error/.test(c.d.getElementById("ttLoginMsg").className),
+    "a coordinator's login goes to department.html (START_PAGE), no error");
   const bad = await ttLogin("tr-100201", "wrong-password");
   check(bad.msg === "Wrong email/ID or password.", "wrong password: " + bad.msg);
 }
@@ -322,6 +326,13 @@ console.log("6. A coordinator gets the department pages");
   check(["My Timetable", "Swap Approvals", "Makeup Classes"].every((l) => labels.includes(l)) && !labels.includes("Swap Requests"),
     "nav: " + labels.join(", "));
   check(/Coordinator/.test(c.d.body.textContent) && /in your department/.test(text(c.d, "apprSummary")), "labelled Coordinator, department summary");
+  // The Archive answers 403 to staff (#140): only an admin's logo leads there.
+  const logo = c.d.querySelector(".tt-logo");
+  check(logo.textContent === "NUML Timetable" && !/index\.html/.test(logo.getAttribute("href")) &&
+    [...c.d.querySelectorAll("a")].every((a) => a.hidden || !/index\.html$/.test(a.getAttribute("href") || "")),
+    "no link to the Archive for a coordinator: " + logo.textContent + " -> " + logo.getAttribute("href"));
+  const adm = await open("timetable/admin.html", "adm-100001", { side: "timetable", wait: 2500 });
+  check(/NUML Archive/.test(adm.d.querySelector(".tt-logo").textContent), "an admin's logo still leads to the Archive");
   check(c.errors.length === 0, "no page errors " + c.errors.join("; "));
 }
 

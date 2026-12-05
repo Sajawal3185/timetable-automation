@@ -57,8 +57,9 @@ Timetable** with the same token (`TTApi.studentToArchive`): no second login.
 | `forgot-password.html` (code by email; staff with an email) | Archive's own page | public | public | public | public |
 | `timetable.html` (week, Mon to Sun) | handed to the Archive | start | yes | yes | no |
 | `swaps.html` (request a swap) | no | yes | no (API is teacher-only) | no (same) | no |
-| `swap-approvals.html` (approve/reject, own department) | no | no | start | start | yes |
+| `swap-approvals.html` (approve/reject, own department) | no | no | start | yes | yes |
 | `makeup.html` (find slots, book) | no | yes | yes | yes | no |
+| `department.html` (My Department: staff, uploads, rooms, events) | no | no | yes, without Staff | start | yes, any department |
 | `admin.html` (link to backend `/docs`) | no | no | no | no | start |
 
 Every page calls `TT.init({ allowed: [...] })` (`js/timetable/tt-layout.js`):
