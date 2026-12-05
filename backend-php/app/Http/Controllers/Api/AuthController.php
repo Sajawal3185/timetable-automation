@@ -32,7 +32,9 @@ class AuthController extends Controller
      * Roles an admin may create. "student" is missing on purpose: students come from
      * the roster; "admin" too: admins come from the `admin:create` command only.
      */
-    private const STAFF_ROLES = ['coordinator', 'hod', 'teacher'];   // sorted, as in the error message
+    // The same list and order as PUT /api/admin/users (RoleChange), so both
+    // answer "role must be one of: teacher, hod, coordinator" (review of #136).
+    private const STAFF_ROLES = Roles::DEPARTMENT_STAFF;
 
     /**
      * Log in. Same answer for every failure, so nobody can find out which
