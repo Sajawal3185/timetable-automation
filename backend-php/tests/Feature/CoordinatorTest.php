@@ -250,6 +250,23 @@ class CoordinatorTest extends TestCase
         $this->assertSame(2, Event::count());
     }
 
+    // ------------------------------------------------------------ rooms (review of #141: the API, not only the page)
+
+    public function test_coordinator_cannot_make_a_room_shared_or_another_departments(): void
+    {
+        $this->asUser($this->coordinator);
+        $refused = ['detail' => "You can only manage your own department's rooms. Shared rooms and other departments' rooms are changed by an admin: ask one."];
+        $body = ['name' => 'SE-Lab', 'capacity' => 40];
+
+        $this->postJson('/api/rooms', [...$body, 'department_id' => null])->assertForbidden()->assertExactJson($refused);   // shared
+        $this->postJson('/api/rooms', [...$body, 'department_id' => $this->cs->id])->assertForbidden()->assertExactJson($refused);
+        $id = $this->postJson('/api/rooms', $body)->assertCreated()->assertJsonPath('department_id', $this->se->id)->json('id');
+
+        $this->putJson("/api/rooms/$id", ['department_id' => null])->assertForbidden()->assertExactJson($refused);
+        $this->putJson("/api/rooms/$id", ['department_id' => $this->cs->id])->assertForbidden()->assertExactJson($refused);
+        $this->assertSame($this->se->id, (int) \App\Models\Room::find($id)->department_id);
+    }
+
     // ------------------------------------------------------------ the Archive
 
     public function test_coordinator_has_no_archive_powers(): void

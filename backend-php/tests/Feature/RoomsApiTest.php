@@ -82,7 +82,7 @@ class RoomsApiTest extends TestCase
         $this->postJson('/api/rooms', $body)->assertStatus(409)
             ->assertExactJson(['detail' => 'A room with this name already exists']);
         $this->putJson("/api/rooms/$shared", ['capacity' => 80])->assertForbidden()   // shared: admins only
-            ->assertExactJson(['detail' => "You can only manage your own department's rooms"]);
+            ->assertExactJson(['detail' => "You can only manage your own department's rooms. Shared rooms and other departments' rooms are changed by an admin: ask one."]);
         $rid = $this->postJson('/api/rooms', ['name' => 'R-10', 'capacity' => 45])->assertCreated()
             ->assertJsonPath('department_id', $dept->id)->json('id');   // a HOD's room is their department's
         $this->putJson("/api/rooms/$rid", ['capacity' => 80])->assertOk()->assertJsonPath('capacity', 80);

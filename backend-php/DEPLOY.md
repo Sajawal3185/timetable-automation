@@ -122,6 +122,11 @@ Then import the real timetable on the website (admin → import) or with
 `POST /api/timetable/import`, `dry_run=true` first. The rooms the import creates
 have no capacity yet; set it (`PUT /api/rooms/{id}`), or makeup won't offer them.
 
+At cutover every existing room is **shared** (no department), so no HOD or
+coordinator can edit one (403, "ask an admin") until an admin gives each room
+its department (`PUT /api/rooms/{id}` `{department_id}`, or the Rooms tab on My
+Department). Do that before telling departments to manage their rooms.
+
 Close that terminal afterwards, so the next command doesn't hit staging by accident.
 
 ## Admin accounts (the 5 of us)

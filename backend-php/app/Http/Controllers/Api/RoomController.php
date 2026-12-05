@@ -32,7 +32,7 @@ class RoomController extends Controller
 {
     private const DUPLICATE_NAME = 'A room with this name already exists';
 
-    private const OWN_DEPARTMENT = "You can only manage your own department's rooms";
+    private const OWN_DEPARTMENT = "You can only manage your own department's rooms. Shared rooms and other departments' rooms are changed by an admin: ask one.";
 
     /**
      * Rooms by name. Filters: min_capacity, building, search (part of the name),
