@@ -69,10 +69,16 @@ admin password that section 7 logs in with), so run a script whole, never one se
 
    ```bash
    npm install
-   npm test                                  # both scripts
+   npm run auth                              # one script; then a fresh database (step 1) before the next
+   npm run alerts                            # (also: department, and the two below)
    TZ=UTC WITH_MAKEUPS=1 npm run timetable   # My Timetable with the makeup checks
    npm run tt-auth                           # the Timetable's staff login and forgot password
    ```
+
+   `npm test` runs all five scripts one after another on the **same** database.
+   That breaks the fresh-database rule above (for one, `archive-auth.mjs` changes
+   the admin's password that later scripts log in with), so use it only as a
+   quick look, never as the result you report.
 
 Each script prints `ok` or `FAIL` per check and ends with `ALL PASSED` or
 `N FAILED` (exit code 1).
