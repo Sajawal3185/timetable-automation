@@ -42,9 +42,12 @@ final class Roles
     public const STAFF = [self::TEACHER, self::HOD, self::COORDINATOR, self::ADMIN];
 
     /**
-     * May manage rooms, events, timetable imports and swaps: in the Timetable only
-     * (the Archive checks Roles::ADMIN). A HOD or coordinator only for their own
-     * department (managesDepartment()).
+     * WARNING: NOT "the admins". This is everyone who manages TIMETABLE data:
+     * rooms, events, timetable imports and swaps, so it includes HODs and
+     * coordinators. Never use it for an Archive check: the Archive's admins are
+     * Roles::ADMIN alone (UploadReview::canReview, ArchiveAccess). A HOD or
+     * coordinator only for their own department (managesDepartment()). Kept under
+     * this name because routes on 20+ branches already use it (review of #136).
      */
     public const ADMINS = [self::HOD, self::COORDINATOR, self::ADMIN];
 
