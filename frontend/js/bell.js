@@ -90,9 +90,6 @@
       .numl-bell-warn{position:absolute;bottom:4px;right:4px;width:9px;height:9px;border-radius:50%;
         background:#f59e0b;box-shadow:0 0 0 2px #fff}
       .numl-bell-panel .numl-warn{margin:0 0 8px;color:#b45309;font-size:13px}
-      @media (max-width:480px){
-        .numl-bell-panel{position:fixed;left:8px;right:8px;width:auto;top:var(--numl-bell-top,64px)}
-      }
       .numl-bell-panel{position:absolute;top:calc(100% + 8px);right:0;z-index:1000;width:min(360px,92vw);max-height:440px;
         overflow:auto;padding:12px;text-align:left;color:#222;background:#fff;border:1px solid #ddd;border-radius:12px;
         box-shadow:0 6px 20px rgba(0,0,0,.15);font:400 14px system-ui,sans-serif}
@@ -110,6 +107,10 @@
       .numl-note small{color:#64748b;margin-right:10px}
       .numl-bell-panel .numl-empty,.numl-bell-panel .numl-error{margin:12px 0;color:#64748b}
       .numl-bell-panel .numl-error{color:#dc2626}
+      /* Phones: last, so it wins over the .numl-bell-panel rule above (same specificity). */
+      @media (max-width:480px){
+        .numl-bell-panel{position:fixed;left:8px;right:8px;width:auto;top:var(--numl-bell-top,64px)}
+      }
     `;
     document.head.appendChild(style);
   }
