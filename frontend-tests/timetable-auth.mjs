@@ -36,6 +36,10 @@ console.log("1. The Timetable login is for staff");
     const r = await ttLogin(who);
     check(!!r.w.localStorage.getItem("ttAuthToken") && !r.w.localStorage.getItem("numlToken"), `${who} logs in on the Timetable only`);
   }
+  // jsdom can't follow location.replace(), so the start page is checked where the login takes it from.
+  const c = await ttLogin("crd-100302");
+  check(c.w.TT_CONFIG.START_PAGE.coordinator === "department.html" && !/error/.test(c.d.getElementById("ttLoginMsg").className),
+    "a coordinator's login goes to department.html (START_PAGE), no error");
   const bad = await ttLogin("tr-100201", "wrong-password");
   check(bad.msg === "Wrong email/ID or password.", "wrong password: " + bad.msg);
 }
