@@ -1,15 +1,30 @@
 /* ==========================================================================
-   tt-auth.js  -  helpers for the Timetable's forgot-password.html (staff).
-   Load order: tt-config.js, tt-mock.js, tt-api.js, tt-auth.js, tt-forgot.js.
+   tt-auth.js  -  helpers for the Timetable's signup.html (teachers) and
+   forgot-password.html (staff).
+   Load order: tt-config.js, tt-mock.js, tt-api.js, tt-auth.js, then
+   tt-signup.js or tt-forgot.js.
 
-   From #86's tt-auth.js, without signup and without ?from=archive: the
-   Timetable has no signup (staff accounts are made by an admin), and students
-   reset their password on the Archive's own forgot page.
+   From #86's tt-auth.js, without ?from=archive: students sign up and reset
+   their password on the Archive's own pages.
    ========================================================================== */
 (function () {
   "use strict";
 
-  const A = window.TT_CONFIG.AUTH;
+  const C = window.TT_CONFIG;
+  const A = C.AUTH;
+
+  /* The backend's password rules: at least 8 characters (Laravel's min:8
+     counts letters, so an emoji is one) and at most 72 BYTES, bcrypt's limit
+     (backend MaxBytes). The two differ for anything but plain English: an Urdu
+     letter is 2 bytes in UTF-8, an emoji 4. So the messages say which one. */
+  function passwordError(pw, pw2) {
+    if (Array.from(pw).length < C.MIN_PASSWORD) return "Password must be at least " + C.MIN_PASSWORD + " characters.";
+    if (new TextEncoder().encode(pw).length > C.MAX_PASSWORD) {
+      return "That password is too long. It can be up to " + C.MAX_PASSWORD + " bytes: an English letter, digit or " +
+        "symbol is 1, an Urdu letter 2, an emoji 4.";
+    }
+    return pw === pw2 ? null : "The two passwords don't match.";
+  }
 
   function show(node, text, isError) {
     node.textContent = text || "";
@@ -79,5 +94,5 @@
     return true;
   }
 
-  window.TTAuth = { show, resendWait, isLockout, LOCKED, loggedOut, mockNotice };
+  window.TTAuth = { show, passwordError, resendWait, isLockout, LOCKED, loggedOut, mockNotice };
 })();

@@ -121,11 +121,10 @@
     return tag;
   };
 
-  /* Whose uploads wait for review (backend UploadReview::initialStatus): students,
-     and teachers whose account is not linked to a teacher record yet. */
+  /* Whose uploads wait for review (backend UploadReview::initialStatus): everyone
+     but an admin. The Archive is for students and admins only (staff get 403). */
   NUML.isReviewed = function (user) {
-    if (!user) return true;
-    return user.role === "student" || (user.role === "teacher" && !user.teacher_id);
+    return !user || user.role !== "admin";
   };
 
   /* File types per kind, the backend's lists. A reviewed uploader gets the safe

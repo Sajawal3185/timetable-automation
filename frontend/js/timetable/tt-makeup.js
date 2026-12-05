@@ -16,7 +16,7 @@
 (async function () {
   "use strict";
 
-  const me = await TT.init({ allowed: ["teacher", "hod"] });
+  const me = await TT.init({ allowed: ["teacher", "hod", "coordinator"] });
   if (!me) return;
 
   const C = window.TT_CONFIG;
@@ -33,7 +33,7 @@
   const bookedEmpty = document.getElementById("mkBookedEmpty");
 
   if (me.teacher_id == null) {
-    TT.showMsg(msg, "Your account is not linked to a teacher record yet, so makeup classes cannot be searched.", "error");
+    TT.showMsg(msg, "Your account is not linked to a teacher record yet, so makeup classes cannot be searched. " + TT.unlinkedHelp(me), "error");
     findBtn.disabled = true;
     return;
   }

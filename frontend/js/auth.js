@@ -22,8 +22,9 @@
   /* Who may use this page; null = yes, otherwise {text, link?, label?}.
      Each wrong role is sent to ITS page, from either login (review of #133):
      a student to the student login, an admin to the admin login, and staff
-     (teacher, HOD) to the Timetable, which is where their accounts work. */
-  const STAFF_TEXT = "Teachers and HODs use the Timetable.";
+     (teacher, HOD, coordinator) to the Timetable, which is where their accounts work. */
+  // teacher / hod / coordinator: Timetable accounts, with no Archive access (the API refuses them too)
+  const STAFF_TEXT = "Teachers, HODs and coordinators use the Timetable.";
   function refusal(role) {
     if (role === (side === "admin" ? "admin" : "student")) return null;
     if (role === "student") {

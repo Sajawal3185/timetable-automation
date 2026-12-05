@@ -29,7 +29,7 @@ The Archive is for students and run by the admins.
 
 | Page | Who | Notes |
 |---|---|---|
-| `login.html` | students | turns admins to `admin-login.html`, teachers/HODs to the Timetable |
+| `login.html` | students | turns admins to `admin-login.html`, teachers, HODs and coordinators to the Timetable |
 | `admin-login.html` | admins | personal emails; no signup; "Forgot password?" sends the code to that personal email |
 | `signup.html` | students | NUML student email only, code by email; the server refuses the rest |
 | `forgot-password.html` | students; admins with `?for=admin` | code to the account's email; `?for=admin` leads back to the admin login |
@@ -42,20 +42,24 @@ are made with `php artisan admin:create` (backend-php/DEPLOY.md).
 
 ## Timetable pages and who may open them
 
-The Timetable is for **staff** (teachers, HODs, admins). There is no signup:
-an admin makes staff accounts. A student who logs in here, or opens any
-Timetable page with an old session, is **handed to the Archive's My
+The Timetable is for **staff** (teachers, HODs, coordinators, admins).
+**Teachers sign up** on `signup.html` with their NUML email (`name@numl.edu.pk`,
+code by email, decided 3 Dec) and are teachers at once. HOD and coordinator
+(one of each per department) are set later by the department's coordinator or
+an admin; admins come from `admin:create`. A student who logs in here, or opens
+any Timetable page with an old session, is **handed to the Archive's My
 Timetable** with the same token (`TTApi.studentToArchive`): no second login.
 
-| Page | student | teacher | hod | admin |
-|---|:-:|:-:|:-:|:-:|
-| `timetable-login.html` | handed to the Archive | public | public | public |
-| `forgot-password.html` (code by email; staff with an email) | Archive's own page | public | public | public |
-| `timetable.html` (week, Mon to Sun) | handed to the Archive | start | yes | no |
-| `swaps.html` (request a swap) | no | yes | no (API is teacher-only) | no |
-| `swap-approvals.html` (approve/reject) | no | no | start | yes |
-| `makeup.html` (find slots, book) | no | yes | yes | no |
-| `admin.html` (link to backend `/docs`) | no | no | no | start |
+| Page | student | teacher | hod | coordinator | admin |
+|---|:-:|:-:|:-:|:-:|:-:|
+| `timetable-login.html` | handed to the Archive | public | public | public | public |
+| `signup.html` (teachers; code by email) | pointed to the Archive's | public | public | public | public |
+| `forgot-password.html` (code by email; staff with an email) | Archive's own page | public | public | public | public |
+| `timetable.html` (week, Mon to Sun) | handed to the Archive | start | yes | yes | no |
+| `swaps.html` (request a swap) | no | yes | no (API is teacher-only) | no (same) | no |
+| `swap-approvals.html` (approve/reject, own department) | no | no | start | start | yes |
+| `makeup.html` (find slots, book) | no | yes | yes | yes | no |
+| `admin.html` (link to backend `/docs`) | no | no | no | no | start |
 
 Every page calls `TT.init({ allowed: [...] })` (`js/timetable/tt-layout.js`):
 no token goes to the login, `GET /api/auth/me` decides the role, and a role that
@@ -95,6 +99,7 @@ built and demoed before the backend runs. It still behaves like the API:
 | teacher | `tr-100201` | `teacher123` | SE department, teacher #1 |
 | teacher | `tr-200401` | `teacher123` | CS department, teacher #4 |
 | hod | `hod-100301` | `hodpass123` | SE department, also teacher #2 |
+| coordinator | `crd-100302` | `coordpass1` | SE department, no teacher record (shows the "not linked" message) |
 | admin | `adm-100001` | `adminpass1` | |
 
 Try: as `tr-100201`, swap *Mon 08:30 SE-311* with *Mon 10:00 SE-312* (409:

@@ -7,10 +7,11 @@
                                 from the JSON files in frontend/mock/db/.
      "http://localhost:8000" -> REAL MODE. Every request goes to the backend
                                 with "Authorization: Bearer <token>".
-   Forgot password needs the real backend (it sends an email).
+   Signup and forgot password need the real backend (they send an email).
 
-   The Timetable is for STAFF: teachers, HODs and admins. A student who logs
-   in here is handed to the Archive's My Timetable with the same login.
+   The Timetable is for STAFF: teachers, HODs, coordinators and admins. A
+   teacher signs up here with their NUML email (signup.html). A student who
+   logs in here is handed to the Archive's My Timetable with the same login.
 
    ========================================================================== */
 
@@ -27,7 +28,10 @@ window.TT_CONFIG = Object.freeze({
     POLL_MS: 15000,
     TERM: "Fall 2026",
 
-    // Forgot password: the backend's EmailCodes rules (the backend checks them again).
+    // Teachers sign up with name@<this> (backend signup.staff_domains).
+    STAFF_EMAIL_DOMAIN: "numl.edu.pk",
+
+    // Signup and forgot password: the backend's EmailCodes rules (the backend checks them again).
     AUTH: Object.freeze({
         CODE_LENGTH: 6,
         RESEND_SECONDS: 60,
@@ -42,6 +46,7 @@ window.TT_CONFIG = Object.freeze({
         // A student's timetable lives in the Archive (same login, no second one).
         archiveTimetable: "../my-timetable.html",
         login: "timetable-login.html",
+        signup: "signup.html",
         forgot: "forgot-password.html",
         timetable: "timetable.html",
         swaps: "swaps.html",
@@ -54,6 +59,7 @@ window.TT_CONFIG = Object.freeze({
     START_PAGE: Object.freeze({
         teacher: "timetable.html",
         hod: "swap-approvals.html",
+        coordinator: "swap-approvals.html",
         admin: "admin.html"
     })
 });

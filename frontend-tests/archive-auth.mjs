@@ -12,6 +12,14 @@ const $ = (d, id) => d.getElementById(id);
 const text = (d, id) => $(d, id).textContent;
 const saved = (w) => JSON.parse(w.localStorage.getItem("numlUser") || "null");
 
+/* Until the form has answered: its message no longer ends in "…" (Sending…, Checking…).
+   A fixed wait was too short when the console email was slow. */
+async function answered(d, msgId) {
+  await sleep(100);
+  for (let i = 0; i < 150 && /…$/.test(text(d, msgId)); i++) await sleep(100);
+  await sleep(150);
+}
+
 async function tryLogin(page, identifier, password) {
   const { w, d, errors } = await open(page);
   $(d, "identifier").value = identifier;
@@ -36,17 +44,21 @@ console.log("1. Student login: students only, with their NUML email only");
   }
 
   // Staff who type their email are turned away by role, and their token is thrown away.
+  // (The demo's staff have no email, so these are made here; CS has no HOD or coordinator.)
   const admin = await login(ADMIN, "frontend-test-1");
   const depts = await (await fetch(API + "/api/departments", { headers: { Authorization: "Bearer " + admin.token } })).json();
-  const made = await fetch(API + "/api/auth/users", {
-    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + admin.token },
-    body: JSON.stringify({ name: "Ms. Staff Email", identifier: "staff.email@numl.edu.pk", password: "frontend-test-1",
-      role: "teacher", department_id: depts.find((x) => x.code === "SE").id })
-  });
-  check(made.status === 201, "a teacher with a NUML staff email exists: " + made.status);
-  const t = await tryLogin("login.html", "staff.email@numl.edu.pk", "frontend-test-1");
-  check(/The Archive is for students/.test(t.msg), "a teacher is turned away: " + t.msg);
-  check(!t.w.localStorage.getItem("numlToken") && !saved(t.w), "  and their token is thrown away");
+  const dept = (code) => depts.find((x) => x.code === code).id;
+  for (const [role, email, code] of [["teacher", "staff.email@numl.edu.pk", "SE"], ["hod", "hod.email@numl.edu.pk", "CS"],
+    ["coordinator", "crd.email@numl.edu.pk", "CS"]]) {
+    const made = await fetch(API + "/api/auth/users", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + admin.token },
+      body: JSON.stringify({ name: "Staff " + role, identifier: email, password: "frontend-test-1", role, department_id: dept(code) })
+    });
+    check(made.status === 201, `a ${role} with a NUML staff email exists: ${made.status}`);
+    const t = await tryLogin("login.html", email, "frontend-test-1");
+    check(/The Archive is for students/.test(t.msg), `a ${role} is turned away: ${t.msg}`);
+    check(!t.w.localStorage.getItem("numlToken") && !saved(t.w), "  and their token is thrown away");
+  }
 
   const a = await tryLogin("login.html", ADMIN, "frontend-test-1");
   check(/admin page/.test(a.msg) && a.link && a.link.getAttribute("href") === "admin-login.html",
@@ -128,20 +140,24 @@ console.log("3. Which login page a logged-out visitor is sent to");
     "  and the student login says where their account works: " + text(sl.d, "msg"));
 }
 
-console.log("4. Signup: students only, in the page AND on the server");
+console.log("4. Signup: students only in this page (teachers use the Timetable's)");
 {
   const { w, d, errors } = await open("signup.html");
   const tryEmail = async (email) => { $(d, "suEmail").value = email; submit(w, $(d, "suEmailStep")); await sleep(800); return text(d, "suEmailMsg"); };
-  check(/Teachers and HODs get their Timetable account from an admin/.test(await tryEmail("ali.khan@numl.edu.pk")), "a staff email is refused in the page");
+  check(/Teachers sign up in the Timetable/.test(await tryEmail("ali.khan@numl.edu.pk")), "a staff email is refused in the page");
   check(/Signup is for students/.test(await tryEmail("someone@gmail.com")), "a gmail address is refused");
   check(/not in a format we know/.test(await tryEmail("ali@numlit.edu.pk")), "a non-student @numlit address is refused");
 
+  // The endpoints are shared: a staff email makes a teacher (decided 3 Dec; the
+  // Timetable's signup page), never more, and the Archive's student login turns
+  // teachers away (section 1). Another domain is refused by the server too.
   const direct = await fetch(API + "/api/auth/signup", {
     method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ email: "ali.khan@numl.edu.pk", name: "Ali", department_id: 1, password: PW })
+    body: JSON.stringify({ email: "ali.khan@gmail.com", name: "Ali", department_id: 1, password: PW })
   });
   const body = await direct.json();
-  check(direct.status === 400 && /Signup is for students/.test(body.detail), "the server refuses a staff email too: " + direct.status + " " + body.detail);
+  // The status and "no code sent", not the wording, which differs when teacher signup is closed.
+  check(direct.status === 400 && lastCode("ali.khan@gmail.com") === null, "the server refuses a non-NUML email: " + direct.status + " " + body.detail);
 
   await tryEmail(STUDENT.toUpperCase());
   check(!$(d, "suDetailsStep").hidden, "student email -> details form (any case)");
@@ -150,14 +166,14 @@ console.log("4. Signup: students only, in the page AND on the server");
   $(d, "suName").value = "Test Student";
   $(d, "suRoll").value = "se-9244330";   // a demo student's roll number
   $(d, "suPassword").value = PW; $(d, "suPassword2").value = PW + "x";
-  submit(w, $(d, "suDetailsStep")); await sleep(300);
+  submit(w, $(d, "suDetailsStep")); await answered(d, "suDetailsMsg");
   check(/don't match/.test(text(d, "suDetailsMsg")), "mismatched passwords are caught in the page");
   $(d, "suPassword2").value = PW;
-  submit(w, $(d, "suDetailsStep")); await sleep(1500);
+  submit(w, $(d, "suDetailsStep")); await answered(d, "suDetailsMsg");
   check(/roll number already has an account/.test(text(d, "suDetailsMsg")), "a taken roll number: " + text(d, "suDetailsMsg"));
 
   $(d, "suRoll").value = "SE-9255555";
-  submit(w, $(d, "suDetailsStep")); await sleep(2000);
+  submit(w, $(d, "suDetailsStep")); await answered(d, "suDetailsMsg");
   check(!$(d, "suCodeStep").hidden, "code step shown: " + text(d, "suDetailsMsg"));
   check($(d, "suPassword").value === "" && $(d, "suPassword2").value === "", "passwords cleared once sent");
   check($(d, "suResend").disabled && /\(\d+s\)/.test(text(d, "suResend")), "resend waits: " + text(d, "suResend"));
@@ -165,10 +181,10 @@ console.log("4. Signup: students only, in the page AND on the server");
   const code = lastCode(STUDENT);
   check(/^\d{6}$/.test(code || ""), "a code was emailed (console log)");
   $(d, "suCode").value = code === "000000" ? "111111" : "000000";
-  submit(w, $(d, "suCodeStep")); await sleep(1000);
+  submit(w, $(d, "suCodeStep")); await answered(d, "suCodeMsg");
   check(/wrong or has expired/.test(text(d, "suCodeMsg")), "wrong code: " + text(d, "suCodeMsg"));
   $(d, "suCode").value = code;
-  submit(w, $(d, "suCodeStep")); await sleep(1500);
+  submit(w, $(d, "suCodeStep")); await answered(d, "suCodeMsg");
   const user = saved(w);
   check(user && user.role === "student" && user.identifier === "numl-f24-55555", "logged in as the new student: " + (user && user.identifier));
   check(!!w.localStorage.getItem("numlToken"), "  with a token");
@@ -186,13 +202,13 @@ console.log("5. Five wrong codes close the code form");
   choose(d, "suDept", "Software"); await sleep(50); choose(d, "suSection");
   $(d, "suName").value = "Locked Out"; $(d, "suRoll").value = "se-9255566";
   $(d, "suPassword").value = PW; $(d, "suPassword2").value = PW;
-  submit(w, $(d, "suDetailsStep")); await sleep(2000);
+  submit(w, $(d, "suDetailsStep")); await answered(d, "suDetailsMsg");
   const good = lastCode(email);
   const bad = good === "000000" ? "111111" : "000000";
   for (let i = 0; i < 5; i++) {
     $(d, "suCode").value = bad;
     $(d, "suCodeBtn").disabled = false;
-    submit(w, $(d, "suCodeStep")); await sleep(700);
+    submit(w, $(d, "suCodeStep")); await answered(d, "suCodeMsg");
   }
   check(/locked for an hour/.test(text(d, "suCodeMsg")), "locked: " + text(d, "suCodeMsg"));
   check($(d, "suCode").disabled && $(d, "suResend").disabled, "code field and resend closed");
@@ -203,16 +219,16 @@ console.log("6. Forgot password");
   const NEW = "student-pass-2";
   const { w, d, errors } = await open("forgot-password.html");
   $(d, "fpId").value = "numl-f24-55555";   // the ID alone: email only, as on the login
-  submit(w, $(d, "fpIdStep")); await sleep(300);
+  submit(w, $(d, "fpIdStep")); await answered(d, "fpIdMsg");
   check(/not a roll number or ID/.test(text(d, "fpIdMsg")) && $(d, "fpResetStep").hidden, "an ID is refused: " + text(d, "fpIdMsg"));
   $(d, "fpId").value = STUDENT;
-  submit(w, $(d, "fpIdStep")); await sleep(1500);
+  submit(w, $(d, "fpIdStep")); await answered(d, "fpIdMsg");
   check(!$(d, "fpResetStep").hidden, "code + new password step: " + text(d, "fpIdMsg"));
   await sleep(300);
   const code = lastCode(STUDENT);
   $(d, "fpCode").value = code;
   $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
-  submit(w, $(d, "fpResetStep")); await sleep(1500);
+  submit(w, $(d, "fpResetStep")); await answered(d, "fpResetMsg");
   check(!$(d, "fpDone").hidden, "password changed: " + text(d, "fpResetMsg"));
   check(errors.length === 0, "no page errors " + errors.join("; "));
   check((await login("numl-f24-55555", NEW)).status === 200, "the new password works");
@@ -229,15 +245,15 @@ console.log("6b. An admin resets their own password (code to the personal email)
   check(hrefs.includes("admin-login.html") && !hrefs.includes("login.html"), "links lead back to the admin login");
   check(d.getElementById("fpSignup").hidden, "no student signup link");
   $(d, "fpId").value = ADMIN;
-  submit(w, $(d, "fpIdStep")); await sleep(1500);
+  submit(w, $(d, "fpIdStep")); await answered(d, "fpIdMsg");
   $(d, "fpCode").value = lastCode(ADMIN);
   check($(d, "fpPassword").placeholder === "12 to 72 characters", "admin mode asks for 12+: " + $(d, "fpPassword").placeholder);
   $(d, "fpPassword").value = "eleven-char"; $(d, "fpPassword2").value = "eleven-char";
   submit(w, $(d, "fpResetStep")); await sleep(300);
-  check(/Password must be 12 to 72 characters/.test(text(d, "fpResetMsg")) && $(d, "fpDone").hidden,
+  check(/Password must be at least 12 characters/.test(text(d, "fpResetMsg")) && $(d, "fpDone").hidden,
     "11 characters are refused in the page: " + text(d, "fpResetMsg"));
   $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
-  submit(w, $(d, "fpResetStep")); await sleep(1500);
+  submit(w, $(d, "fpResetStep")); await answered(d, "fpResetMsg");
   check(!$(d, "fpDone").hidden, "admin password changed: " + text(d, "fpResetMsg"));
   check(errors.length === 0, "no page errors " + errors.join("; "));
   const r = await tryLogin("admin-login.html", ADMIN, NEW);
