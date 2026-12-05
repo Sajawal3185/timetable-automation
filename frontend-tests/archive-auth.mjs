@@ -75,6 +75,8 @@ console.log("2. Admin login: admins only");
 
   const h = await tryLogin("admin-login.html", "hod-100301", "frontend-test-1");
   check(/This login is for admins/.test(h.msg), "an HOD is not an Archive admin any more: " + h.msg);
+  check(/use the Timetable/.test(h.msg) && h.link && h.link.getAttribute("href") === "timetable/timetable-login.html",
+    "  and is sent to the Timetable, not to the student login: " + h.msg);
 
   const { d } = await open("admin-login.html");
   const hrefs = [...d.querySelectorAll("a")].map((x) => x.getAttribute("href"));
@@ -112,6 +114,18 @@ console.log("3. Which login page a logged-out visitor is sent to");
   const a = await open("pastpapers.html", admin);
   check(a.w.NUML.loginPage() === "admin-login.html", "an admin's session -> admin login (on logout)");
   check(a.w.NUML.isAdmin({ role: "hod" }) === false, "HOD is not an Archive admin in the page either");
+
+  // An old teacher/HOD session (from before the Archive was students + admins
+  // only) is dropped on a protected page; the Timetable's own session stays.
+  const hod = await login("hod-100301");
+  const o = await open("dashboard.html", hod);
+  check(!o.w.localStorage.getItem("numlToken") && !o.w.localStorage.getItem("numlUser"),
+    "an old HOD session on an Archive page is dropped");
+  check(o.w.localStorage.getItem("ttAuthToken") === hod.token, "  the Timetable's session is not touched");
+  const sl = await open("login.html?staff=1");
+  const link = sl.d.querySelector("#msg a");
+  check(/use the Timetable/.test(text(sl.d, "msg")) && link && link.getAttribute("href") === "timetable/timetable-login.html",
+    "  and the student login says where their account works: " + text(sl.d, "msg"));
 }
 
 console.log("4. Signup: students only, in the page AND on the server");
@@ -217,6 +231,11 @@ console.log("6b. An admin resets their own password (code to the personal email)
   $(d, "fpId").value = ADMIN;
   submit(w, $(d, "fpIdStep")); await sleep(1500);
   $(d, "fpCode").value = lastCode(ADMIN);
+  check($(d, "fpPassword").placeholder === "12 to 72 characters", "admin mode asks for 12+: " + $(d, "fpPassword").placeholder);
+  $(d, "fpPassword").value = "eleven-char"; $(d, "fpPassword2").value = "eleven-char";
+  submit(w, $(d, "fpResetStep")); await sleep(300);
+  check(/Password must be 12 to 72 characters/.test(text(d, "fpResetMsg")) && $(d, "fpDone").hidden,
+    "11 characters are refused in the page: " + text(d, "fpResetMsg"));
   $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
   submit(w, $(d, "fpResetStep")); await sleep(1500);
   check(!$(d, "fpDone").hidden, "admin password changed: " + text(d, "fpResetMsg"));

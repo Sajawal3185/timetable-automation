@@ -30,7 +30,7 @@
     resources: "tools-resources.html",
     gpa: "gpacal.html",
     review: "review-uploads.html",
-    timetable: "my-timetable.html",
+    myTimetable: "my-timetable.html",
     timetableLogin: "timetable/timetable-login.html"   // the Timetable app (staff); relative to html/
   };
 
@@ -47,7 +47,7 @@
     { href: PAGES.lectures, label: "Lecture Slides", desc: "Browse slides by subject and year" },
     { href: PAGES.resources, label: "Software Resources", desc: "Download tools and setup steps" },
     { href: PAGES.gpa, label: "GPA Calculator", desc: "Semester GPA and cumulative CGPA" },
-    { href: PAGES.timetable, label: "My Timetable", desc: "Your section's week", studentsOnly: true }
+    { href: PAGES.myTimetable, label: "My Timetable", desc: "Your section's week", studentsOnly: true }
   ];
 
   const USER_KEY = "numlUser";          // same key dashboard.js already reads
@@ -137,10 +137,24 @@
     window.location.href = target;
   }
 
-  /* Protected page + no session -> login. replace() so Back does not loop. */
+  /* Who has Archive pages at all. A teacher's or HOD's session saved before the
+     Archive became students + admins only (an old login, another tab) would
+     only get 403s from the server here (review of #133). */
+  const ARCHIVE_ROLES = ["student", "admin"];
+
+  /* Protected page + no session -> login. replace() so Back does not loop.
+     A staff session is dropped and sent to the student login, which points
+     them to the Timetable (?staff=1). Only the Archive's own keys go: the
+     Timetable's session (ttAuthToken) is not touched. */
   function requireLogin() {
-    if (!getUser() || !localStorage.getItem(TOKEN_KEY)) {
+    const user = getUser();
+    if (!user || !localStorage.getItem(TOKEN_KEY)) {
       window.location.replace(loginPage());
+      return false;
+    }
+    if (!ARCHIVE_ROLES.includes(user.role)) {
+      clearSession();
+      window.location.replace(PAGES.login + "?staff=1");
       return false;
     }
     return true;
@@ -226,7 +240,10 @@
     const grid = document.createElement("div");
     grid.className = "numl-quick";
 
-    NAV_ITEMS.filter((i) => i.href !== PAGES.dashboard).forEach((item) => {
+    // Same rule as the nav: "My Timetable" is for students only (review of #134).
+    const viewer = getUser();
+    NAV_ITEMS.filter((i) => i.href !== PAGES.dashboard && (!i.studentsOnly || (viewer && viewer.role === "student")))
+      .forEach((item) => {
       const a = document.createElement("a");
       a.href = item.href;
       const t = document.createElement("strong");

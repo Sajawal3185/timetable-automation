@@ -19,6 +19,7 @@
     STUDENT_DOMAINS: Object.freeze(["numls.edu.pk", "numlit.edu.pk"]),
     ROLL_NUMBER: /^[a-z]{2,4}-\d{6,8}$/,   // Identifiers::ROLL_NUMBER_PATTERN
     MIN_PASSWORD: NUML.MIN_PASSWORD,      // 8
+    ADMIN_MIN_PASSWORD: 12,               // Security::ADMIN_MIN_PASSWORD (#132)
     MAX_PASSWORD: 72,                     // bytes: bcrypt's limit, which the backend enforces
     CODE_LENGTH: 6,
     RESEND_SECONDS: 60
@@ -52,9 +53,10 @@
     return "Signup is for students. Use your NUML student email (ending in @numls.edu.pk or @numlit.edu.pk).";
   }
 
-  function passwordError(pw, pw2) {
-    if (pw.length < RULES.MIN_PASSWORD || new TextEncoder().encode(pw).length > RULES.MAX_PASSWORD) {
-      return "Password must be " + RULES.MIN_PASSWORD + " to " + RULES.MAX_PASSWORD + " characters.";
+  /* min: RULES.MIN_PASSWORD, or RULES.ADMIN_MIN_PASSWORD on the admin forgot page. */
+  function passwordError(pw, pw2, min = RULES.MIN_PASSWORD) {
+    if (pw.length < min || new TextEncoder().encode(pw).length > RULES.MAX_PASSWORD) {
+      return "Password must be " + min + " to " + RULES.MAX_PASSWORD + " characters.";
     }
     return pw === pw2 ? null : "The two passwords don't match.";
   }
