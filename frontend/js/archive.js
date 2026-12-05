@@ -61,8 +61,9 @@
       });
       if (res.status === 401) {
         if (tab) tab.close();   // no empty tab left behind
+        const loginPage = NUML.loginPage();   // before the token goes, as in api.js
         NUML.clearToken();
-        window.location.href = NUML.loginPage();
+        window.location.href = loginPage;
         return;
       }
       if (!res.ok) {
