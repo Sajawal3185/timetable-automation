@@ -12,6 +12,13 @@
 /* Tall forms (signup) scroll instead of being cut off on short screens */
 body.auth-page.tt-auth { padding: 24px 16px; }
 
+/* In the page for password managers (they skip inputs with `hidden`), out of
+   sight and out of the tab order for everyone else (as auth-steps.css does). */
+body.tt-auth .visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
 .tt-auth .card {
   width: 380px;
   max-width: 100%;
