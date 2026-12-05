@@ -128,6 +128,7 @@ class DepartmentImportTest extends TestCase
     public function test_teachers_get_their_email_and_accounts_are_linked(): void
     {
         $signedUp = User::factory()->teacher()->create(['email' => 'ahmed.raza@numl.edu.pk', 'department_id' => $this->se->id]);
+        $signedUp->forceFill(['email_verified_at' => now()])->save();   // signup proved the address
         Teacher::factory()->create(['name' => 'Dr. Usman Ali', 'department_id' => $this->cs->id]);
         $imported = Teacher::factory()->create(['name' => 'Mr. Bilal Ahmed', 'department_id' => null]);   // no department yet
         $this->asCoordinator();
@@ -233,10 +234,32 @@ class DepartmentImportTest extends TestCase
         $this->assertSame($this->se->id, $loose->fresh()->department_id);
     }
 
+    public function test_linking_by_email_needs_a_proved_address(): void
+    {
+        // email_verified_at NULL: no code proved this inbox (review of #137)
+        $typed = User::factory()->teacher()->create(['email' => 'nadia@numl.edu.pk', 'department_id' => $this->se->id]);
+        $this->asCoordinator();
+
+        $r = $this->send('teachers', "Name,Email
+Nadia Malik,Nadia@NUML.edu.pk
+")->assertOk();
+        $this->assertSame([1, 0], [$r->json('created'), $r->json('linked')]);
+        $this->assertSame('nadia@numl.edu.pk', Teacher::where('name', 'Nadia Malik')->value('email'));   // lowercased
+        $this->assertNull(Teacher::where('name', 'Nadia Malik')->value('user_id'));
+
+        // once a code proves it, the same list links it
+        $typed->forceFill(['email_verified_at' => now()])->save();
+        $this->send('teachers', "Name,Email
+Nadia Malik,nadia@numl.edu.pk
+")->assertOk()->assertJsonPath('linked', 1);
+        $this->assertSame($typed->id, Teacher::where('name', 'Nadia Malik')->value('user_id'));
+    }
+
     public function test_linking_by_email_needs_the_same_department(): void
     {
         $csTeacher = User::factory()->teacher()->create(['email' => 'ali@numl.edu.pk', 'department_id' => $this->cs->id]);
         $student = User::factory()->role('student')->create(['email' => 'hina@numl.edu.pk']);
+        User::whereKey([$csTeacher->id, $student->id])->update(['email_verified_at' => now()]);   // so only the department and role refuse
         $this->asCoordinator();
 
         $r = $this->send('teachers', "Name,Email\nDr. Ali,ali@numl.edu.pk\nHina,hina@numl.edu.pk\n")->assertOk();

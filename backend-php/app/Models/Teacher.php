@@ -59,11 +59,14 @@ class Teacher extends Model
      * hold for the department lists and for signup (review of #137): a teacher,
      * HOD or coordinator account with no record yet; a record with no account; the
      * same department, or one of them has none. Anything else waits for a
-     * coordinator or an admin to link by hand. Returns whether it linked.
+     * coordinator or an admin to link by hand. Only an account whose email a code
+     * proved (email_verified_at set) is linked, and emails are lowercase on both
+     * sides (signup, admin:create and the import all lowercase them). Returns
+     * whether it linked.
      */
     public static function linkByEmail(User $user, ?self $teacher = null): bool
     {
-        if ($user->email === null || ! in_array($user->role, Roles::DEPARTMENT_STAFF, true)
+        if ($user->email === null || $user->email_verified_at === null || ! in_array($user->role, Roles::DEPARTMENT_STAFF, true)
             || self::where('user_id', $user->id)->exists()) {
             return false;
         }
