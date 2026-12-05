@@ -52,7 +52,10 @@ class EventsApiTest extends TestCase
         $this->as('student')->postJson('/api/events', $this->ev())->assertStatus(403);
         $this->as('teacher')->postJson('/api/events', $this->ev())->assertStatus(403);
 
-        $r = $this->as('hod')->postJson('/api/events', $this->ev(['end_date' => '2026-10-25', 'location' => 'Main hall']))
+        // A HOD (or coordinator) manages their own department's events; university-wide ones are admins'.
+        $this->as('hod')->postJson('/api/events', $this->ev())->assertStatus(403)
+            ->assertExactJson(['detail' => "You can only manage your own department's events"]);
+        $r = $this->as('hod')->postJson('/api/events', $this->ev(['end_date' => '2026-10-25', 'location' => 'Main hall', 'department_id' => $this->dept->id]))
             ->assertStatus(201);
         $eid = $r->json('id');
 

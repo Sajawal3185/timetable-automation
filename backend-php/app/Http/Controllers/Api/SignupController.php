@@ -18,6 +18,9 @@ use App\Services\EmailSender;
 use App\Services\Security;
 use App\Support\Identifiers;
 use App\Support\Roles;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\DetectsConcurrencyErrors;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,18 +34,28 @@ use Illuminate\Support\Facades\Log;
  * is emailed and must be typed back. The role is never sent: the email decides
  * (config/timetable.php "signup", decided 28 Nov). A student email
  * (numl-f24-26789@numls.edu.pk, numl-isb-f25-23367@numlit.edu.pk) makes a
- * student; name@numl.edu.pk makes a teacher, with no approval step; a student
- * domain address that fits no student pattern is refused. Only an admin makes
+ * student; a student domain address that fits no student pattern is refused.
+ * Teacher self-signup (name@numl.edu.pk, no approval step) is off since 30 Nov:
+ * signup.staff_domains is empty, so only students sign up. Only an admin makes
  * anyone HOD or admin, and links a teacher account to its teacher record.
  */
 class SignupController extends Controller
 {
+    use DetectsConcurrencyErrors;
+
     /** One local part (no space, no second @), then the domain. */
     private const EMAIL_SHAPE = '/^[^@\s]+@([a-z0-9.-]+)$/D';
 
     private const ALREADY_REGISTERED = 'This email already has an account. Log in instead.';
 
+    private const ROLL_TAKEN = 'This roll number already has an account. Log in instead, or ask an admin if it is not yours.';
+
     private const SIGNUP_EXPIRED = 'This signup has expired. Start again.';
+
+    private const BUSY = 'The server is busy right now. Try the same code again in a moment.';
+
+    /** verify() retries a deadlock this many times in all (DB::transaction attempts). */
+    public const VERIFY_ATTEMPTS = 3;
 
     private const CANT_SEND = "We couldn't send the email right now. Try again in a minute.";
 
@@ -95,6 +108,9 @@ class SignupController extends Controller
         if ($this->emailTaken($email, $pending['identifier'])) {
             abort(409, self::ALREADY_REGISTERED);
         }
+        if (isset($pending['roll_number']) && $this->rollTaken($pending['roll_number'])) {
+            abort(409, self::ROLL_TAKEN);
+        }
         // Signup sends an email too, so it shares resend-code's one-a-minute
         // limit; otherwise anyone could flood someone's inbox through here.
         if (EmailCodes::sentRecently($email, 'signup')) {
@@ -108,7 +124,13 @@ class SignupController extends Controller
                 PendingSignup::where('email', $email)->delete();
                 PendingSignup::create($pending);
             });
-        } catch (UniqueConstraintViolationException) {   // two signups for one email at the same moment
+        } catch (QueryException $e) {
+            // Two signups for one email at the same moment: the unique indexes on
+            // pending_signups.email and email_codes (email, purpose) turn the second
+            // away, or MySQL picks it as a deadlock victim. Anything else is a bug.
+            if (! $e instanceof UniqueConstraintViolationException && ! $this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
             abort(409, 'A signup for this email is already in progress.');
         }
 
@@ -129,8 +151,17 @@ class SignupController extends Controller
         if ($this->emailTaken($email, $pending->identifier)) {
             abort(409, self::ALREADY_REGISTERED);
         }
+        if ($pending->roll_number !== null && $this->rollTaken($pending->roll_number)) {   // taken since signup
+            abort(409, self::ROLL_TAKEN);
+        }
 
         try {
+            // 3 attempts: MySQL may pick this insert as a deadlock victim because of a
+            // signup for ANOTHER email touching the same index pages. That is no reason
+            // to tell this person their email is taken, so Laravel retries it (review
+            // of #128). The pending row is deleted with a query, not $pending->delete():
+            // after a rolled-back attempt the model already thinks it is gone, and a
+            // retry would skip the delete.
             $user = DB::transaction(function () use ($pending, $code) {
                 $user = new User;
                 $user->forceFill([
@@ -140,13 +171,24 @@ class SignupController extends Controller
                     'department_id' => $pending->department_id, 'section_id' => $pending->section_id,
                     'roll_number' => $pending->roll_number, 'sys_id' => $pending->sys_id, 'is_active' => true,
                 ])->save();
-                $pending->delete();
-                $code->delete();   // single use
+                PendingSignup::where('email', $pending->email)->delete();
+                EmailCodes::consume($code);   // single use; 400 and a rollback if a resend replaced it
 
                 return $user->fresh();
-            });
+            }, self::VERIFY_ATTEMPTS);
         } catch (UniqueConstraintViolationException) {
-            abort(409, self::ALREADY_REGISTERED);
+            // Another verify won the race; the unique indexes on email, identifier
+            // and roll_number turned this one away. Say which.
+            abort(409, $pending->roll_number !== null && $this->rollTaken($pending->roll_number)
+                ? self::ROLL_TAKEN : self::ALREADY_REGISTERED);
+        } catch (QueryException|DeadlockException $e) {
+            // Still a deadlock after every attempt: the database is busy, not the email
+            // taken. Nothing was saved (the code and the signup are still there), so
+            // the same code works on the next try. Anything else is a bug.
+            if (! $this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
+            abort(503, self::BUSY);
         }
 
         return $this->loggedIn($user);
@@ -166,7 +208,16 @@ class SignupController extends Controller
         if (EmailCodes::sentRecently($email, 'signup')) {
             abort(429, EmailCodes::WAIT_A_MINUTE);
         }
-        $this->sendInTransaction($email, 'signup');
+        try {
+            $this->sendInTransaction($email, 'signup');
+        } catch (QueryException $e) {
+            // Two resends at the same moment: the other one is sending the code (a
+            // deadlock or the unique index on email_codes, as in signup and forgot).
+            if (! $e instanceof UniqueConstraintViolationException && ! $this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
+            abort(429, EmailCodes::WAIT_A_MINUTE);
+        }
 
         return response()->json([], 202);
     }
@@ -184,8 +235,19 @@ class SignupController extends Controller
         if ($user && $user->email && $user->is_active && ! EmailCodes::sentRecently($user->email, 'reset')) {
             try {
                 $this->sendInTransaction($user->email, 'reset');
-            } catch (ApiException) {
-                // already logged; the answer stays the same
+            } catch (ApiException $e) {
+                // Only the two expected refusals: locked (429, EmailCodes::issue) and the
+                // email failing (503, already logged). The answer stays the same; anything
+                // else is a bug and must surface.
+                if (! in_array($e->status, [429, 503], true)) {
+                    throw $e;
+                }
+            } catch (QueryException $e) {
+                // Two first requests at the same moment: the unique index on email_codes
+                // (email, purpose) lets one insert; the other's code is being sent already.
+                if (! $e instanceof UniqueConstraintViolationException && ! $this->causedByConcurrencyError($e)) {
+                    throw $e;
+                }
             }
         }
 
@@ -209,13 +271,18 @@ class SignupController extends Controller
             abort(400, EmailCodes::WRONG_CODE);   // same answer as a wrong code: no account probing
         }
         $code = EmailCodes::check($user->email, 'reset', $data['code']);
+        // Checked only after the code, so this answer can't tell anyone which
+        // accounts are admins. The code is not used up: try again with a longer one.
+        if (mb_strlen($data['new_password']) < Security::minPassword($user->role)) {   // 12 for an admin
+            abort(422, 'An admin password needs at least '.Security::minPassword($user->role).' characters.');
+        }
 
         DB::transaction(function () use ($user, $code, $data) {
             $user->forceFill([
                 'password_hash' => Security::hashPassword($data['new_password']),
                 'token_version' => (int) $user->token_version + 1,   // older tokens stop working
             ])->save();
-            $code->delete();
+            EmailCodes::consume($code);   // single use; 400 and a rollback if a new code replaced it
         });
 
         return response()->json(['detail' => 'Password changed. You can log in now.']);
@@ -223,13 +290,16 @@ class SignupController extends Controller
 
     // ------------------------------------------------------------------ helpers
 
-    /** The lowercased email, if it is on a NUML domain (student or staff); otherwise 400. */
+    /** The lowercased email, if it is on a signup domain (student, or staff when open); otherwise 400. */
     private function numlEmail(string $raw): string
     {
         $email = Identifiers::normalize($raw);
-        $domains = [...config('timetable.signup.student_domains'), ...config('timetable.signup.staff_domains')];
+        $staff = config('timetable.signup.staff_domains');
+        $domains = [...config('timetable.signup.student_domains'), ...$staff];
         if (! preg_match(self::EMAIL_SHAPE, $email, $m) || ! in_array($m[1], $domains, true)) {
-            abort(400, 'Use your NUML email (ending in @'.implode(', @', $domains).').');
+            abort(400, $staff === []
+                ? 'Signup is for students. Use your NUML student email (ending in @'.implode(' or @', $domains).').'
+                : 'Use your NUML email (ending in @'.implode(', @', $domains).').');
         }
 
         return $email;
@@ -258,6 +328,15 @@ class SignupController extends Controller
     private function emailTaken(string $email, string $identifier): bool
     {
         return User::where('email', $email)->orWhere('identifier', $identifier)->orWhere('identifier', $email)->exists();
+    }
+
+    /**
+     * One account per roll number. A roster student's identifier IS their roll
+     * number (se-9244330), so both columns are checked.
+     */
+    private function rollTaken(string $roll): bool
+    {
+        return User::where('roll_number', $roll)->orWhere('identifier', $roll)->exists();
     }
 
     /** The unfinished signup for this email, or null if there is none or it expired. */

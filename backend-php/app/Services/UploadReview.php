@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Course;
 use App\Models\ExamPaper;
 use App\Models\LectureMaterial;
 use App\Models\User;
@@ -22,12 +21,13 @@ use Throwable;
  *  - Anyone logged in may upload. A student's upload, and a teacher's whose account
  *    is not linked to a teacher record yet (decision D2), starts "pending"; other
  *    staff uploads are "approved" at once.
- *  - ONE reviewer decides (decision D1): an admin, or the HOD of the course's
- *    department. Approve or reject (with an optional note); the uploader is told.
+ *  - ONE reviewer decides (decision D1): an admin. Since 1 Dec the Archive is run
+ *    by the admins only; HOD is a Timetable role and no longer reviews uploads.
+ *    Approve or reject (with an optional note); the uploader is told.
  *  - Lists and by-course show approved rows only. ?mine=true shows your own uploads
- *    in every status; ?status=pending|rejected|approved is for reviewers (a HOD sees
- *    only their department's courses). A pending or rejected row is visible (show,
- *    download) to its uploader and its reviewers only; to anyone else it is a 404.
+ *    in every status; ?status=pending|rejected|approved is for admins. A pending or
+ *    rejected row is visible (show, download) to its uploader and the admins only;
+ *    to anyone else it is a 404.
  */
 final class UploadReview
 {
@@ -66,14 +66,10 @@ final class UploadReview
         return ExamPaper::APPROVED;
     }
 
-    /** An admin, or the HOD of the course's department. */
-    public static function canReview(User $user, ?Course $course): bool
+    /** Admins only (the Archive's reviewers since 1 Dec). */
+    public static function canReview(User $user): bool
     {
-        $role = Roles::of($user);
-
-        return $role === Roles::ADMIN
-            || ($role === Roles::HOD && $course !== null && $user->department_id !== null
-                && (int) $user->department_id === (int) $course->department_id);
+        return Roles::of($user) === Roles::ADMIN;
     }
 
     /** Approved rows are public; others only to their uploader and reviewers. */
@@ -81,7 +77,7 @@ final class UploadReview
     {
         return $row->status === ExamPaper::APPROVED
             || (int) $row->uploaded_by === (int) $user->id
-            || self::canReview($user, $row->course);
+            || self::canReview($user);
     }
 
     /**
@@ -124,28 +120,23 @@ final class UploadReview
             return $query->where("$table.status", ExamPaper::APPROVED);
         }
 
-        $role = Roles::of($user);
-        if (! in_array($role, Roles::ADMINS, true)) {
-            abort(403, 'Only an HOD or admin can see uploads waiting for review');
-        }
-        $query->where("$table.status", $status);
-        if ($role === Roles::HOD) {   // their department's courses only
-            $query->whereHas('course', fn (Builder $c) => $c->where('department_id', $user->department_id ?? 0));
+        if (! self::canReview($user)) {
+            abort(403, 'Only an admin can see uploads waiting for review');
         }
 
-        return $query;
+        return $query->where("$table.status", $status);
     }
 
     /**
      * Approve a pending (or rejected) upload, or reject a pending one. 403 / 409 otherwise.
-     * The status is checked again on the row locked inside the transaction, so an HOD
-     * and an admin deciding at the same moment can't both win (the second gets 409).
+     * The status is checked again on the row locked inside the transaction, so two
+     * admins deciding at the same moment can't both win (the second gets 409).
      * On approve, a reviewer may correct the instructor name a student typed.
      */
     public static function decide(ExamPaper|LectureMaterial $row, User $reviewer, bool $approve, ?string $note, string $what, ?string $instructor = null): ExamPaper|LectureMaterial
     {
-        if (! self::canReview($reviewer, $row->course)) {
-            abort(403, "Only an admin or the course department's HOD can review this $what");
+        if (! self::canReview($reviewer)) {
+            abort(403, "Only an admin can review this $what");
         }
         $allowed = $approve ? [ExamPaper::PENDING, ExamPaper::REJECTED] : [ExamPaper::PENDING];
         $note = trim((string) $note);
@@ -180,7 +171,7 @@ final class UploadReview
     }
 
     /**
-     * Tells the reviewers of the course (admins, the department's HODs) that an upload
+     * Tells the reviewers (the admins) that an upload
      * waits. The upload is already saved: if telling them fails, that is logged, not
      * answered as a 500 (a retry would only upload the file twice).
      */
@@ -197,10 +188,14 @@ final class UploadReview
     {
         $course = $row->course;
         $ids = User::where('is_active', true)
-            ->where(fn (Builder $w) => $w->where('role', Roles::ADMIN)
-                ->orWhere(fn (Builder $h) => $h->where('role', Roles::HOD)->where('department_id', $course?->department_id ?? 0)))
+            ->where('role', Roles::ADMIN)
             ->whereKeyNot($uploader->id)
             ->pluck('id')->all();
+        if ($ids === []) {   // nobody to tell: the upload waits unseen until an admin looks (review of #131)
+            Log::warning('Upload review: no active admin to tell', ['upload' => $row->getTable().'#'.$row->getKey()]);
+
+            return;
+        }
 
         Notifier::notifyMany($ids, 'upload_pending',
             "New $what waiting for review: \"{$row->title}\" ({$course?->code}) by {$uploader->name}.", $row->id);

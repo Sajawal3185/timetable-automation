@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TimetableEntryResource;
+use App\Models\Department;
 use App\Models\Section;
 use App\Models\TimetableEntry;
 use App\Services\TimetableImport\ImportIssue;
@@ -12,6 +13,7 @@ use App\Services\TimetableImport\TimetableLoader;
 use App\Services\TimetableImport\TimetableParser;
 use App\Services\TimetableImport\TimetableRow;
 use App\Support\DayTime;
+use App\Support\Roles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -67,7 +69,8 @@ class TimetableController extends Controller
     }
 
     /**
-     * Upload a department timetable (.xlsx, .xls, .csv or .pdf). HOD/admin.
+     * Upload a department timetable (.xlsx, .xls, .csv or .pdf). An admin for any
+     * department; a HOD or coordinator for their own only.
      * dry_run=true (the default) only previews: nothing is saved. With
      * dry_run=false the classes are split into sections, courses, teachers and
      * rooms and saved in one transaction (all or nothing).
@@ -92,6 +95,10 @@ class TimetableController extends Controller
         $code = strtoupper(trim($request->input('department_code')));
         if (! in_array($code, TimetableParser::DEPARTMENTS, true)) {
             abort(422, 'department_code must be one of '.json_encode(TimetableParser::DEPARTMENTS));
+        }
+        $departmentId = Department::whereRaw('LOWER(code) = ?', [strtolower($code)])->orderBy('id')->value('id');
+        if (! Roles::managesDepartment($request->user(), $departmentId)) {
+            abort(403, "You can only upload your own department's timetable");
         }
         if ($file->getSize() > self::MAX_IMPORT_MB * 1024 * 1024) {
             abort(413, 'File too large (max '.self::MAX_IMPORT_MB.' MB)');

@@ -195,11 +195,29 @@ class AuthApiTest extends TestCase
         $this->postJson('/api/auth/users', $this->newStaff())->assertStatus(401);
     }
 
+    /** One rule for every way an admin password is set (Security::minPassword, review of #132). */
+    public function test_a_new_admin_needs_12_characters_everyone_else_8(): void
+    {
+        $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'admin', 'password' => 'eleven-char']))
+            ->assertStatus(422)->assertJsonPath('detail.0.msg', 'The password field must be at least 12 characters.');
+        $this->postJson('/api/auth/users', $this->newStaff(['role' => 'teacher', 'password' => 'eight-ch']))->assertStatus(201);
+        // Since the coordinator role, the API makes no admins at all (admin:create only).
+        $this->postJson('/api/auth/users', $this->newStaff(['identifier' => 'a-new', 'role' => 'admin', 'password' => 'twelve-chars']))
+            ->assertStatus(400);
+    }
+
     public function test_admin_cannot_create_a_student(): void
     {
         // Students come from the roster import, never from the admin form.
         $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'student']))
-            ->assertStatus(400)->assertExactJson(['detail' => 'role must be one of: admin, hod, teacher']);
+            ->assertStatus(400)->assertExactJson(['detail' => 'role must be one of: teacher, hod, coordinator']);
+    }
+
+    public function test_admin_cannot_create_an_admin(): void
+    {
+        // Admins come from the admin:create command only (decided 3 Dec).
+        $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'admin']))
+            ->assertStatus(400)->assertExactJson(['detail' => 'role must be one of: teacher, hod, coordinator']);
     }
 
     public function test_duplicate_identifier_is_409(): void
@@ -221,10 +239,24 @@ class AuthApiTest extends TestCase
 
     public function test_creating_hod_with_department_saves_it(): void
     {
-        $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'hod', 'department_id' => $this->dept->id]))
+        $other = Department::factory()->create(['name' => 'Computer Science', 'code' => 'CS']);
+        $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'hod', 'department_id' => $other->id]))
             ->assertStatus(201)
             ->assertJsonPath('role', 'hod')
-            ->assertJsonPath('department_id', $this->dept->id);
+            ->assertJsonPath('department_id', $other->id);
+    }
+
+    public function test_a_department_has_one_hod_and_one_coordinator(): void
+    {
+        // SE already has h-sara as HOD (setUp).
+        $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'hod', 'department_id' => $this->dept->id]))
+            ->assertStatus(409)->assertExactJson(['detail' => 'SE already has a HOD (H-SARA). Change them back to teacher first.']);
+        $this->postJson('/api/auth/users', $this->newStaff(['role' => 'coordinator', 'department_id' => $this->dept->id]))
+            ->assertStatus(201)->assertJsonPath('role', 'coordinator');
+        $this->postJson('/api/auth/users', $this->newStaff(['identifier' => 't-two', 'role' => 'coordinator', 'department_id' => $this->dept->id]))
+            ->assertStatus(409)->assertExactJson(['detail' => 'SE already has a coordinator (Dr. New). Change them back to teacher first.']);
+        $this->postJson('/api/auth/users', $this->newStaff(['identifier' => 't-three', 'role' => 'coordinator']))
+            ->assertStatus(400)->assertExactJson(['detail' => 'department_id is required when role is coordinator']);
     }
 
     public function test_creating_hod_with_unknown_department_gives_400(): void

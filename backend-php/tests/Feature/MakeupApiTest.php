@@ -179,6 +179,11 @@ class MakeupApiTest extends TestCase
         $this->postJson('/api/makeup', $this->booking(['teacher_id' => $this->t2->id]))->assertForbidden();
         $this->asRole('hod', ['department_id' => $this->dept->id]);
         $this->postJson('/api/makeup', $this->booking(['teacher_id' => $this->t2->id]))->assertCreated();
+        // the coordinator likewise
+        $this->asRole('coordinator', ['department_id' => $other->id]);
+        $this->findSlots()->assertForbidden();
+        $this->asRole('coordinator', ['department_id' => $this->dept->id]);
+        $this->findSlots()->assertOk();
         $this->asRole('admin');
         $this->postJson('/api/makeup', $this->booking(['day_of_week' => 'Wednesday']))->assertCreated();
     }

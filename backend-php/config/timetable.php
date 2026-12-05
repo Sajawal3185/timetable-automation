@@ -61,8 +61,26 @@ return [
         // Student-only domains: an address here that fits no pattern is refused (400),
         // never made a teacher.
         'student_domains' => ['numls.edu.pk', 'numlit.edu.pk'],
-        // name@numl.edu.pk: a teacher (only an admin makes anyone HOD or admin).
-        'staff_domains' => ['numl.edu.pk'],
+        // Domains whose emails sign up as a teacher. Empty since 30 Nov: signup is
+        // for students only (the Archive). Staff accounts are made by an admin
+        // (POST /api/auth/users). SIGNUP_STAFF_DOMAINS=numl.edu.pk on Render would
+        // reopen teacher self-signup without a code change. Careful: env() returns ''
+        // for a variable that is SET but empty, and then ignores the default. An
+        // empty SIGNUP_STAFF_DOMAINS on Render therefore means "no staff domains"
+        // (teacher signup off), whatever the default here says. To use the default,
+        // delete the variable on Render instead of clearing its value.
+        'staff_domains' => array_values(array_filter(array_map('trim',
+            explode(',', strtolower((string) env('SIGNUP_STAFF_DOMAINS', '')))))),
+
+        // signup, verify-email, resend-code, forgot-password and reset-password
+        // share this many requests a minute per client address (throttle:email-codes).
+        // Campus Wi-Fi puts many students behind one address, and one signup is
+        // 3 or 4 requests (signup, verify, often a resend), so 120 lets about 30
+        // students a minute through. Per email there are tighter limits anyway
+        // (one code a minute, 5 wrong tries an hour).
+        // Set but empty (or 0, or junk) on Render would be (int) '' = 0, a limit that
+        // refuses every signup; it falls back to 120 instead (review of #128).
+        'per_address_per_minute' => max(1, (int) env('SIGNUP_PER_ADDRESS_PER_MINUTE') ?: 120),
     ],
 
     // --- File uploads (exam papers, lecture materials) ----------------------

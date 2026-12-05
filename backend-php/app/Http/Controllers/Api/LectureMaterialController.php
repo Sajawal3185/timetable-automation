@@ -27,7 +27,7 @@ use Throwable;
  *   GET    /api/lecture-materials/by-course/{courseId}  grouped: course -> instructor -> files
  *   GET    /api/lecture-materials/{id}
  *   GET    /api/lecture-materials/{id}/download
- *   DELETE /api/lecture-materials/{id}                  the uploader or an admin/HOD
+ *   DELETE /api/lecture-materials/{id}                  the uploader or an admin
  */
 class LectureMaterialController extends Controller
 {
@@ -73,7 +73,7 @@ class LectureMaterialController extends Controller
         return (new LectureMaterialResource($material->refresh()))->response()->setStatusCode(201);
     }
 
-    /** HOD of the course's department or an admin: make a pending (or rejected) material public. */
+    /** An admin: make a pending (or rejected) material public. */
     public function approve(Request $request, int $materialId): LectureMaterialResource
     {
         $material = $this->find($materialId);   // 404 before 422
@@ -82,7 +82,7 @@ class LectureMaterialController extends Controller
         return new LectureMaterialResource(UploadReview::decide($material, $request->user(), true, null, 'lecture material', $data['instructor_name'] ?? null));
     }
 
-    /** HOD of the course's department or an admin: refuse a pending material, with an optional note. */
+    /** An admin: refuse a pending material, with an optional note. */
     public function reject(Request $request, int $materialId): LectureMaterialResource
     {
         $material = $this->find($materialId);   // 404 before 422
@@ -171,7 +171,7 @@ class LectureMaterialController extends Controller
     {
         $material = $this->findVisible($request, $materialId);   // hidden rows are a 404 here too
         if (! ArchiveAccess::canDelete($request->user(), $material->uploaded_by)) {
-            abort(403, 'Only the uploader or an admin/HOD can delete this material');
+            abort(403, 'Only the uploader or an admin can delete this material');
         }
         $path = $material->file_path;
         $material->delete();

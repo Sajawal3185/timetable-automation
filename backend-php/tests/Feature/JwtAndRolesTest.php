@@ -93,8 +93,8 @@ class JwtAndRolesTest extends TestCase
 
     public function test_role_groups(): void
     {
-        $this->assertSame(['teacher', 'hod', 'admin'], Roles::STAFF);
-        $this->assertSame(['hod', 'admin'], Roles::ADMINS);
+        $this->assertSame(['teacher', 'hod', 'coordinator', 'admin'], Roles::STAFF);
+        $this->assertSame(['hod', 'coordinator', 'admin'], Roles::ADMINS);
     }
 
     public function test_valid_token_gives_the_user(): void
