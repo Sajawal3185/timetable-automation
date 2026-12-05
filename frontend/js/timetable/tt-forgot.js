@@ -10,7 +10,11 @@
         POST /api/auth/reset-password changes it; the code can't be used again
         and every old session ends.
    Accounts with no email (older staff IDs such as tr-100201) get no code: the
-   page says to ask an admin, who can set one (PUT /api/admin/users/{id}).
+   page says to ask an admin. Admins set it from admin.html, which opens the
+   API docs page's form for PUT /api/admin/users/{id} {password} (only for an
+   account with no email, never an admin's). Coordinators can't: they may send
+   only role and teacher_id. An admin's new password needs 12 characters; the
+   server's 422 says so and this page shows it.
    Students use the Archive's forgot page.
 
    Every check here is only a hint; the backend rechecks all of them.

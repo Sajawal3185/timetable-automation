@@ -81,7 +81,10 @@
   /* "in 30 seconds" / "in about 2 minutes" from Retry-After seconds; "" if unknown. */
   function waitText(seconds) {
     if (!(seconds > 0)) return "";
-    if (seconds < 90) return "in " + Math.ceil(seconds) + " seconds";
+    if (seconds < 90) {
+      const s = Math.ceil(seconds);
+      return "in " + s + (s === 1 ? " second" : " seconds");
+    }
     return "in about " + Math.ceil(seconds / 60) + " minutes";
   }
 
