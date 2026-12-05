@@ -49,6 +49,15 @@ backend's starting list, `backend-php/database/data/software-defaults.json`).
 Admins see a form to add a tool and Edit / Delete on each card. Mock mode reads
 `mock/software-resources.json` (the same 60) and has no form.
 
+### GPA Calculator and the saved record
+
+`gpacal.html` calculates in the page, on NUML's scale (A+ and A 4.00 ... D 1.00).
+A logged-in student can also **save a semester** (each course needs its code,
+`POST /api/gpa/records`) and see **My Saved Record**: every saved semester with its
+GPA and the CGPA they add up to (`GET /api/gpa/summary`, the same scale on the
+server since #145), delete a course, and start the CGPA tab from the record.
+Mock mode keeps the calculator only.
+
 ### Notifications in the Archive
 
 Every page a student or admin logs in to has a bell (`js/bell.js`, after
