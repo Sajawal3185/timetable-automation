@@ -12,6 +12,14 @@ const $ = (d, id) => d.getElementById(id);
 const text = (d, id) => $(d, id).textContent;
 const saved = (w) => JSON.parse(w.localStorage.getItem("numlUser") || "null");
 
+/* Until the form has answered: its message no longer ends in "…" (Sending…, Checking…).
+   A fixed wait was too short when the console email was slow. */
+async function answered(d, msgId) {
+  await sleep(100);
+  for (let i = 0; i < 150 && /…$/.test(text(d, msgId)); i++) await sleep(100);
+  await sleep(150);
+}
+
 async function tryLogin(page, identifier, password) {
   const { w, d, errors } = await open(page);
   $(d, "identifier").value = identifier;
@@ -144,14 +152,14 @@ console.log("4. Signup: students only in this page (teachers use the Timetable's
   $(d, "suName").value = "Test Student";
   $(d, "suRoll").value = "se-9244330";   // a demo student's roll number
   $(d, "suPassword").value = PW; $(d, "suPassword2").value = PW + "x";
-  submit(w, $(d, "suDetailsStep")); await sleep(300);
+  submit(w, $(d, "suDetailsStep")); await answered(d, "suDetailsMsg");
   check(/don't match/.test(text(d, "suDetailsMsg")), "mismatched passwords are caught in the page");
   $(d, "suPassword2").value = PW;
-  submit(w, $(d, "suDetailsStep")); await sleep(1500);
+  submit(w, $(d, "suDetailsStep")); await answered(d, "suDetailsMsg");
   check(/roll number already has an account/.test(text(d, "suDetailsMsg")), "a taken roll number: " + text(d, "suDetailsMsg"));
 
   $(d, "suRoll").value = "SE-9255555";
-  submit(w, $(d, "suDetailsStep")); await sleep(2000);
+  submit(w, $(d, "suDetailsStep")); await answered(d, "suDetailsMsg");
   check(!$(d, "suCodeStep").hidden, "code step shown: " + text(d, "suDetailsMsg"));
   check($(d, "suPassword").value === "" && $(d, "suPassword2").value === "", "passwords cleared once sent");
   check($(d, "suResend").disabled && /\(\d+s\)/.test(text(d, "suResend")), "resend waits: " + text(d, "suResend"));
@@ -159,10 +167,10 @@ console.log("4. Signup: students only in this page (teachers use the Timetable's
   const code = lastCode(STUDENT);
   check(/^\d{6}$/.test(code || ""), "a code was emailed (console log)");
   $(d, "suCode").value = code === "000000" ? "111111" : "000000";
-  submit(w, $(d, "suCodeStep")); await sleep(1000);
+  submit(w, $(d, "suCodeStep")); await answered(d, "suCodeMsg");
   check(/wrong or has expired/.test(text(d, "suCodeMsg")), "wrong code: " + text(d, "suCodeMsg"));
   $(d, "suCode").value = code;
-  submit(w, $(d, "suCodeStep")); await sleep(1500);
+  submit(w, $(d, "suCodeStep")); await answered(d, "suCodeMsg");
   const user = saved(w);
   check(user && user.role === "student" && user.identifier === "numl-f24-55555", "logged in as the new student: " + (user && user.identifier));
   check(!!w.localStorage.getItem("numlToken"), "  with a token");
@@ -180,13 +188,13 @@ console.log("5. Five wrong codes close the code form");
   choose(d, "suDept", "Software"); await sleep(50); choose(d, "suSection");
   $(d, "suName").value = "Locked Out"; $(d, "suRoll").value = "se-9255566";
   $(d, "suPassword").value = PW; $(d, "suPassword2").value = PW;
-  submit(w, $(d, "suDetailsStep")); await sleep(2000);
+  submit(w, $(d, "suDetailsStep")); await answered(d, "suDetailsMsg");
   const good = lastCode(email);
   const bad = good === "000000" ? "111111" : "000000";
   for (let i = 0; i < 5; i++) {
     $(d, "suCode").value = bad;
     $(d, "suCodeBtn").disabled = false;
-    submit(w, $(d, "suCodeStep")); await sleep(700);
+    submit(w, $(d, "suCodeStep")); await answered(d, "suCodeMsg");
   }
   check(/locked for an hour/.test(text(d, "suCodeMsg")), "locked: " + text(d, "suCodeMsg"));
   check($(d, "suCode").disabled && $(d, "suResend").disabled, "code field and resend closed");
@@ -197,16 +205,16 @@ console.log("6. Forgot password");
   const NEW = "student-pass-2";
   const { w, d, errors } = await open("forgot-password.html");
   $(d, "fpId").value = "numl-f24-55555";   // the ID alone: email only, as on the login
-  submit(w, $(d, "fpIdStep")); await sleep(300);
+  submit(w, $(d, "fpIdStep")); await answered(d, "fpIdMsg");
   check(/not a roll number or ID/.test(text(d, "fpIdMsg")) && $(d, "fpResetStep").hidden, "an ID is refused: " + text(d, "fpIdMsg"));
   $(d, "fpId").value = STUDENT;
-  submit(w, $(d, "fpIdStep")); await sleep(1500);
+  submit(w, $(d, "fpIdStep")); await answered(d, "fpIdMsg");
   check(!$(d, "fpResetStep").hidden, "code + new password step: " + text(d, "fpIdMsg"));
   await sleep(300);
   const code = lastCode(STUDENT);
   $(d, "fpCode").value = code;
   $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
-  submit(w, $(d, "fpResetStep")); await sleep(1500);
+  submit(w, $(d, "fpResetStep")); await answered(d, "fpResetMsg");
   check(!$(d, "fpDone").hidden, "password changed: " + text(d, "fpResetMsg"));
   check(errors.length === 0, "no page errors " + errors.join("; "));
   check((await login("numl-f24-55555", NEW)).status === 200, "the new password works");
@@ -223,10 +231,10 @@ console.log("6b. An admin resets their own password (code to the personal email)
   check(hrefs.includes("admin-login.html") && !hrefs.includes("login.html"), "links lead back to the admin login");
   check(d.getElementById("fpSignup").hidden, "no student signup link");
   $(d, "fpId").value = ADMIN;
-  submit(w, $(d, "fpIdStep")); await sleep(1500);
+  submit(w, $(d, "fpIdStep")); await answered(d, "fpIdMsg");
   $(d, "fpCode").value = lastCode(ADMIN);
   $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
-  submit(w, $(d, "fpResetStep")); await sleep(1500);
+  submit(w, $(d, "fpResetStep")); await answered(d, "fpResetMsg");
   check(!$(d, "fpDone").hidden, "admin password changed: " + text(d, "fpResetMsg"));
   check(errors.length === 0, "no page errors " + errors.join("; "));
   const r = await tryLogin("admin-login.html", ADMIN, NEW);

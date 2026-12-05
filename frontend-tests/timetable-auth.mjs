@@ -158,11 +158,14 @@ console.log("4. Forgot password for staff");
   check(hrefs.includes("../forgot-password.html"), "students are pointed to the Archive's forgot page");
 
   $(d, "fpId").value = ADMIN;
-  submit(w, $(d, "fpIdStep")); await sleep(1500);
+  submit(w, $(d, "fpIdStep"));
+  // until the page answers: sending the email can take a few seconds
+  for (let i = 0; i < 100 && $(d, "fpResetStep").hidden && /^(Sending…)?$/.test(text(d, "fpIdMsg")); i++) await sleep(100);
   check(!$(d, "fpResetStep").hidden, "code + new password step: " + text(d, "fpIdMsg"));
   $(d, "fpCode").value = lastCode(ADMIN);
   $(d, "fpPassword").value = NEW; $(d, "fpPassword2").value = NEW;
-  submit(w, $(d, "fpResetStep")); await sleep(1500);
+  submit(w, $(d, "fpResetStep"));
+  for (let i = 0; i < 100 && $(d, "fpDone").hidden && !/error/.test($(d, "fpResetMsg").className); i++) await sleep(100);
   check(!$(d, "fpDone").hidden, "password changed: " + text(d, "fpResetMsg"));
   check(errors.length === 0, "no page errors " + errors.join("; "));
   const r = await ttLogin(ADMIN, NEW);
@@ -313,6 +316,45 @@ console.log("6. A coordinator gets the department pages");
     "nav: " + labels.join(", "));
   check(/Coordinator/.test(c.d.body.textContent) && /in your department/.test(text(c.d, "apprSummary")), "labelled Coordinator, department summary");
   check(c.errors.length === 0, "no page errors " + c.errors.join("; "));
+}
+
+console.log("6b. A coordinator decides their own department's swaps only (Amna's review of #139)");
+{
+  const call = async (method, path, token, body) => {
+    const r = await fetch(API + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", Accept: "application/json" },
+      body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  };
+  // Dr. Ahmed Raza (SE) asks for the demo's clean swap: Wed 10:00 SE-311 (5A) <-> Wed 08:30 SE-315 (5B).
+  const teacher = await login("tr-100201");
+  const entries = (await call("GET", "/api/timetable?day=Wednesday", teacher.token)).data;
+  const at = (hhmm) => entries.find((e) => e.start_time.startsWith(hhmm));   // only SE has Wednesday 08:30 and 10:00
+  const asked = await call("POST", "/api/swap-requests", teacher.token, { entry_id: at("10:00").id, target_entry_id: at("08:30").id, reason: "Clinic" });
+  check(asked.status === 201, "an SE swap request is pending: " + asked.status);
+
+  // A CS coordinator (made here; the demo has none) neither sees nor decides it.
+  const admin = await login("adm-100001");
+  const cs = (await call("GET", "/api/departments", admin.token)).data.find((x) => x.code === "CS");
+  const made = await call("POST", "/api/auth/users", admin.token,
+    { name: "Ms. CS Coordinator", identifier: "crd.cs@numl.edu.pk", password: "frontend-test-1", role: "coordinator", department_id: cs.id });
+  check(made.status === 201, "a CS coordinator exists: " + made.status);
+  const other = await open("timetable/swap-approvals.html", "crd.cs@numl.edu.pk", { side: "timetable", wait: 2500 });
+  check(!other.d.querySelector("#apprList button") && /^0 pending requests in your department/.test(text(other.d, "apprSummary")),
+    "the CS coordinator's page lists nothing from SE: " + text(other.d, "apprSummary"));
+  const csToken = other.w.localStorage.getItem("ttAuthToken");
+  check((await call("POST", `/api/swap-requests/${asked.data.id}/approve`, csToken, {})).status === 403, "  and the API refuses their approve (403)");
+  check((await call("POST", `/api/swap-requests/${asked.data.id}/reject`, csToken, { note: "no" })).status === 403, "  and their reject (403)");
+
+  // SE's coordinator sees it and approves it from the page.
+  const own = await open("timetable/swap-approvals.html", "crd-100302", { side: "timetable", wait: 2500 });
+  const approve = [...own.d.querySelectorAll("#apprList button")].find((b) => b.textContent === "Approve");
+  check(!!approve && /^1 pending request in your department/.test(text(own.d, "apprSummary")), "SE's coordinator sees it: " + text(own.d, "apprSummary"));
+  approve.click();
+  for (let i = 0; i < 40 && !/approved/i.test(own.d.body.textContent); i++) await sleep(100);
+  await sleep(300);
+  const mine = (await call("GET", "/api/swap-requests", teacher.token)).data.find((s) => s.id === asked.data.id);
+  check(mine && mine.status === "approved", "approved from the page: " + (mine && mine.status));
+  check(own.errors.length === 0 && other.errors.length === 0, "no page errors " + own.errors.concat(other.errors).join("; "));
 }
 
 console.log("7. Lock vs per-address limit, and the 429 wording");
