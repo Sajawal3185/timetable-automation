@@ -43,7 +43,7 @@ class DepartmentDataController extends Controller
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
         if (! in_array(strtolower(pathinfo($originalName, PATHINFO_EXTENSION)), SheetReader::EXTENSIONS, true)) {
-            abort(400, 'Upload an .xlsx, .csv or .pdf file');
+            abort(400, 'Upload an .xlsx, .xls, .csv or .pdf file');
         }
         if ($file->getSize() > self::MAX_MB * 1024 * 1024) {
             abort(413, 'File too large (max '.self::MAX_MB.' MB)');
