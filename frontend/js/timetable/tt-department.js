@@ -307,6 +307,12 @@
   $("dpSave").addEventListener("click", () => upload(false));
   showKindHint();
 
+  /* While a check or save runs, the file, kind and department can't change, so its
+     answer always belongs to what is on screen (Amna's review of #141). */
+  function lockUpload(on) {
+    ["dpKind", "dpFile", "dpDept"].forEach((id) => { $(id).disabled = on; });
+  }
+
   async function upload(dryRun) {
     const kind = $("dpKind").value;
     const file = dryRun ? $("dpFile").files[0] : checkedFile;
@@ -323,20 +329,35 @@
       path = "/api/timetable/import";
     }
 
+    // Named in the messages, so a save always says what it saved and where.
+    const what = file.name + " (" + $("dpKind").selectedOptions[0].textContent + ") for " + dept.name + " (" + dept.code + ")";
     const run = ++uploadRun;
     $("dpCheck").disabled = true;
     $("dpSave").disabled = true;
-    msg("dpUploadMsg", dryRun ? "Reading the file…" : "Saving…");
+    lockUpload(true);
+    msg("dpUploadMsg", dryRun ? "Reading the file…" : "Saving " + what + "…");
     let report;
     try {
       report = await api.request("POST", path, { body: form, timeoutMs: 120000 });   // a big PDF takes a while
     } catch (err) {
-      if (run !== uploadRun) return;   // the file, kind or department changed meanwhile
-      fail("dpUploadMsg", err);
+      lockUpload(false);
+      if (run !== uploadRun) return;   // (the controls are locked, so this is only a safety net)
+      if (dryRun) {
+        fail("dpUploadMsg", err);
+      } else if (err.status === 0 || err.status >= 502) {
+        // No answer (timeout, network) or a gateway error: the server may have saved it
+        // anyway. Saving the same file again adds nothing twice: rows are matched, and
+        // classes already there are skipped.
+        fail("dpUploadMsg", { message: "Saving " + what + " may or may not have finished: " + err.message +
+          " Save again to make sure; nothing is added twice." });
+      } else {
+        fail("dpUploadMsg", { message: "Not saved: " + what + ". " + err.message });
+      }
       $("dpCheck").disabled = false;
       $("dpSave").disabled = dryRun || !checkedFile;   // a failed save may be tried again
       return;
     }
+    lockUpload(false);
     // A check for a file, kind or department that is no longer chosen must not
     // open Save. A save that finished still happened: its report is shown.
     if (dryRun && run !== uploadRun) return;
@@ -351,7 +372,7 @@
         : "There is nothing new to save from this file.", savable ? "" : "error");
     } else {
       checkedFile = null;
-      msg("dpUploadMsg", "Saved.", "ok");
+      msg("dpUploadMsg", "Saved " + what + ".", "ok");
       if (kind === "rooms" || kind === "timetable") loadRooms();
       if (kind === "teachers" || kind === "timetable") loadStaff();
     }
