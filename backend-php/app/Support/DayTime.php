@@ -9,6 +9,9 @@ namespace App\Support;
  */
 final class DayTime
 {
+    /** NUML's own clock, for "today" (the app itself runs in UTC). */
+    public const LOCAL_TIMEZONE = 'Asia/Karachi';
+
     public const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
     private const TIME_RE = '/(?<!\d)(\d{1,2})\s*[:.]\s*(\d{2})\s*([ap]\.?m\.?)?|(?<!\d)(\d{1,2})\s*([ap]\.?m\.?)/i';

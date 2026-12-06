@@ -66,6 +66,15 @@ class MakeupController extends Controller
             abort(422, 'end_time must be after start_time');
         }
         self::refuseBadDay($b['day_of_week']);
+        // The timetable grid places a makeup by day_of_week, a week view by class_date:
+        // when both are given they must agree, or it lands in the wrong column
+        // (review of #134).
+        if (! empty($b['class_date'])) {
+            $weekday = CarbonImmutable::createFromFormat('!Y-m-d', $b['class_date'], DayTime::LOCAL_TIMEZONE)->format('l');
+            if ($weekday !== $b['day_of_week']) {
+                abort(422, "class_date {$b['class_date']} is a $weekday, not a {$b['day_of_week']}");
+            }
+        }
 
         $section = Section::find($b['section_id']);
         $teacher = Teacher::find($b['teacher_id']);
@@ -75,6 +84,9 @@ class MakeupController extends Controller
             abort(404, 'Section, teacher, course, or room not found');
         }
         self::checkBooksFor($request->user(), $teacher);
+        if (! $room->isUsableBy($section->department_id)) {
+            abort(409, "That room belongs to another department; use one of the section's department's rooms or a shared one");
+        }
 
         if ($unsuitable = SchedulerRules::roomSuitability($section->student_count, $room->capacity, $course->is_lab, $room->room_type)) {
             abort(409, $unsuitable[0]['message']);

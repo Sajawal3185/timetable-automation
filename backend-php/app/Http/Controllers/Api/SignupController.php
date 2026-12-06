@@ -10,6 +10,7 @@ use App\Http\Resources\UserResource;
 use App\Models\Department;
 use App\Models\PendingSignup;
 use App\Models\Section;
+use App\Models\Teacher;
 use App\Models\User;
 use App\Rules\MaxBytes;
 use App\Rules\NoNulByte;
@@ -35,9 +36,13 @@ use Illuminate\Support\Facades\Log;
  * (config/timetable.php "signup", decided 28 Nov). A student email
  * (numl-f24-26789@numls.edu.pk, numl-isb-f25-23367@numlit.edu.pk) makes a
  * student; a student domain address that fits no student pattern is refused.
- * Teacher self-signup (name@numl.edu.pk, no approval step) is off since 30 Nov:
- * signup.staff_domains is empty, so only students sign up. Only an admin makes
- * anyone HOD or admin, and links a teacher account to its teacher record.
+ * name@numl.edu.pk (signup.staff_domains) makes a teacher with no approval
+ * step (decided 3 Dec; the Timetable's signup page, the Archive's is for
+ * students). Signup never makes anyone more than a teacher: a coordinator or an
+ * admin makes a HOD (admins only by `php artisan admin:create`), and a
+ * coordinator or an admin links a teacher account to its teacher record, unless
+ * the department's teachers list already has that email (then it links itself).
+ * SIGNUP_STAFF_DOMAINS= (empty) closes teacher signup at once, open signups too.
  */
 class SignupController extends Controller
 {
@@ -64,7 +69,11 @@ class SignupController extends Controller
     public function __construct(private EmailSender $mail) {}
 
     /**
-     * Departments and sections for the signup dropdowns.
+     * Departments and sections for the signup dropdowns, and whether teacher
+     * signup is open: staff_signup is false when SIGNUP_STAFF_DOMAINS is empty,
+     * and staff_domains lists the email endings it takes. The Timetable's signup
+     * page reads both, so it hides its form when signup is closed and never
+     * hard-codes a domain.
      *
      * @unauthenticated
      */
@@ -73,6 +82,8 @@ class SignupController extends Controller
         return response()->json([
             'departments' => Department::orderBy('name')->get()->map(fn ($d) => ['id' => $d->id, 'name' => $d->name, 'code' => $d->code]),
             'sections' => Section::orderBy('name')->get()->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'department_id' => $s->department_id]),
+            'staff_signup' => config('timetable.signup.staff_domains') !== [],
+            'staff_domains' => config('timetable.signup.staff_domains'),
         ]);
     }
 
@@ -102,6 +113,11 @@ class SignupController extends Controller
             $pending += ['kind' => 'student', 'identifier' => explode('@', $email)[0],   // numl-f24-26789
                 'section_id' => $section->id, 'roll_number' => $roll, 'sys_id' => $sysId];
         } else {
+            // One mailbox, one account: name+x@numl.edu.pk reaches name@'s inbox, so
+            // + would let one person make several teacher accounts (review of #138).
+            if (str_contains(explode('@', $email)[0], '+')) {
+                abort(400, 'Use your NUML email as it is, without a "+" part.');
+            }
             $pending += ['kind' => 'staff', 'identifier' => $email];                     // staff log in with the email
         }
 
@@ -171,6 +187,9 @@ class SignupController extends Controller
                     'department_id' => $pending->department_id, 'section_id' => $pending->section_id,
                     'roll_number' => $pending->roll_number, 'sys_id' => $pending->sys_id, 'is_active' => true,
                 ])->save();
+                // A coordinator's teachers list may have this email already: link that
+                // record (the department lists' rules: same department, nothing linked yet).
+                Teacher::linkByEmail($user);
                 PendingSignup::where('email', $pending->email)->delete();
                 EmailCodes::consume($code);   // single use; 400 and a rollback if a resend replaced it
 

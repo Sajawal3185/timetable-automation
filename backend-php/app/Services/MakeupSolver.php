@@ -79,8 +79,9 @@ class MakeupSolver
             throw new InvalidArgumentException('Section student_count is unknown (None); set student_count before running the solver');
         }
 
-        // Rooms that fit: known capacity, enough seats, lab for a lab course and only then.
-        $rooms = Room::orderBy('capacity')->orderBy('name')->get()->filter(fn (Room $r) => SchedulerRules::roomSuitability(
+        // Rooms that fit: the section's department's or shared, known capacity, enough
+        // seats, lab for a lab course and only then.
+        $rooms = Room::usableBy($section->department_id)->orderBy('capacity')->orderBy('name')->get()->filter(fn (Room $r) => SchedulerRules::roomSuitability(
             $section->student_count, $r->capacity, $course->is_lab, $r->room_type) === [])->values();
         if ($rooms->isEmpty()) {
             return [];

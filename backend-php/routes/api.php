@@ -12,6 +12,7 @@
 
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DepartmentDataController;
 use App\Http\Controllers\Api\EventController;
 use App\Http\Controllers\Api\ExamPaperController;
 use App\Http\Controllers\Api\GpaController;
@@ -24,6 +25,7 @@ use App\Http\Controllers\Api\SignupController;
 use App\Http\Controllers\Api\SoftwareResourceController;
 use App\Http\Controllers\Api\SwapController;
 use App\Http\Controllers\Api\TimetableController;
+use App\Services\DepartmentImport;
 use App\Support\Roles;
 use Illuminate\Support\Facades\Route;
 
@@ -57,6 +59,12 @@ Route::prefix('auth')->controller(AuthController::class)->group(function () {
     Route::get('/me', 'me')->middleware('jwt');
     Route::post('/users', 'createUser')->middleware('role:admin');
 });
+
+// --- department lists from a file (new in PHP) --------------------------------
+// The department's HOD or coordinator, or an admin (checked in the controller).
+Route::post('/departments/{departmentId}/import/{kind}', [DepartmentDataController::class, 'import'])
+    ->whereNumber('departmentId')->whereIn('kind', DepartmentImport::KINDS)
+    ->middleware(['role:'.Roles::list(Roles::ADMINS), 'throttle:imports']);
 
 // --- events (routers/events.py) -----------------------------------------------
 Route::prefix('events')->controller(EventController::class)->group(function () {
@@ -162,4 +170,4 @@ Route::prefix('swap-requests')->controller(SwapController::class)->group(functio
 
 // --- timetable (routers/timetable.py) ----------------------------------------
 Route::get('/timetable', [TimetableController::class, 'index'])->middleware('jwt');
-Route::post('/timetable/import', [TimetableController::class, 'import'])->middleware('role:'.Roles::list(Roles::ADMINS));
+Route::post('/timetable/import', [TimetableController::class, 'import'])->middleware(['role:'.Roles::list(Roles::ADMINS), 'throttle:imports']);
