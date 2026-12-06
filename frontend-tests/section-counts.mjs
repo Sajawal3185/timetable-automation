@@ -29,7 +29,7 @@ const seSections = async () => (await fetch(API + "/api/sections?department_id="
   form.append("department_code", "SE");
   form.append("dry_run", "false");
   form.append("file", new File(["Section,Day,Start,End,Course Code,Course Title,Teacher,Room\n" +
-    NEW + ",Monday,16:00,17:30,UXDLAB,UXD Lab,Dr. Ahmed Raza,R-101\n"], "se.csv"));
+    NEW + ",Thursday,10:00,11:30,UXDLAB,UXD Lab,Dr. Ahmed Raza,R-101\n"], "se.csv"));
   const r = await fetch(API + "/api/timetable/import", { method: "POST", headers: auth, body: form });
   const made = (await seSections()).find((s) => s.name === NEW);
   check(r.status === 200 && made && made.student_count === null, "the upload made " + NEW + " with no student count: " + r.status);
@@ -97,6 +97,16 @@ console.log("3. The makeup search works now");
   submit(w, $(d, "mkForm"));
   await until(() => /free slot/.test(text(d, "mkMsg")));
   check(/\d+ free slots? found/.test(text(d, "mkMsg")) && !/^0 /.test(text(d, "mkMsg")), "slots found: " + text(d, "mkMsg"));
+  check($(d, "mkDuration").value === "50", "one period (50 minutes) is the default");
+  // its shift is its own class's hours (it is the only Mor section): 10:00 to 11:30
+  const shown = $(d, "mkResults").textContent.replace(/\s+/g, " ");
+  check(/10:00/.test(shown) && !/(08|09|12|13|14|15|16):\d\d/.test(shown), "only times inside the section's hours: " + shown.slice(0, 120));
+  // three hours never fit in that shift: the page says why, not "0 free slots found"
+  $(d, "mkDuration").value = "180";
+  submit(w, $(d, "mkForm"));
+  await until(() => /No free slot/.test(text(d, "mkMsg")));
+  check(/^No free slot this week: within the section's class hours/.test(text(d, "mkMsg")) && /shorter duration\.$/.test(text(d, "mkMsg")),
+    "an empty result explains itself: " + text(d, "mkMsg"));
 }
 
 console.log("4. A HOD has the tab too; a teacher can't change a count");
