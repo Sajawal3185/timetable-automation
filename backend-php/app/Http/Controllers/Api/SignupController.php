@@ -10,6 +10,7 @@ use App\Http\Resources\UserResource;
 use App\Models\Department;
 use App\Models\PendingSignup;
 use App\Models\Section;
+use App\Models\Teacher;
 use App\Models\User;
 use App\Rules\MaxBytes;
 use App\Rules\NoNulByte;
@@ -186,6 +187,9 @@ class SignupController extends Controller
                     'department_id' => $pending->department_id, 'section_id' => $pending->section_id,
                     'roll_number' => $pending->roll_number, 'sys_id' => $pending->sys_id, 'is_active' => true,
                 ])->save();
+                // A coordinator's teachers list may have this email already: link that
+                // record (the department lists' rules: same department, nothing linked yet).
+                Teacher::linkByEmail($user);
                 PendingSignup::where('email', $pending->email)->delete();
                 EmailCodes::consume($code);   // single use; 400 and a rollback if a resend replaced it
 

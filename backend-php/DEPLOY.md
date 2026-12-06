@@ -113,13 +113,19 @@ The database starts empty. Load the demo accounts and timetable **from your
 laptop against the staging database** (free Render services have no Shell tab).
 In PowerShell, from `backend-php/`:
 
+**Wait for the Timetable's coordinator pages before seeding.** The seed makes a
+coordinator (`crd-100302`), and until the frontend that knows that role (#139) is
+live, that account would see "has no timetable page" after logging in. Deploys
+never seed by themselves (`docker/start.sh` only migrates), so run this only
+after #139 is merged and on Netlify.
+
 ```
 $env:DB_CONNECTION="mysql"; $env:DB_URL="<the timetable_php URI>"; $env:DB_SSL_CA="<path to ca.pem>"
 $env:SEED_PASSWORD="<8+ characters, shared with the team privately>"
 php artisan demo:seed
 ```
 
-It prints the 7 demo accounts (admin, HOD, 2 teachers, 3 students); all but the
+It prints the 8 demo accounts (admin, HOD, coordinator, 2 teachers, 3 students); all but the
 last student log in with `SEED_PASSWORD`. Running it again adds nothing. Before
 each demo, `php artisan demo:seed --reset` puts it back to the start: it
 **deletes every swap request, makeup class and notification**, reloads the demo
@@ -129,6 +135,11 @@ refuse FastAPI's database.
 Then import the real timetable on the website (admin → import) or with
 `POST /api/timetable/import`, `dry_run=true` first. The rooms the import creates
 have no capacity yet; set it (`PUT /api/rooms/{id}`), or makeup won't offer them.
+
+At cutover every existing room is **shared** (no department), so no HOD or
+coordinator can edit one (403, "ask an admin") until an admin gives each room
+its department (`PUT /api/rooms/{id}` `{department_id}`, or the Rooms tab on My
+Department). Do that before telling departments to manage their rooms.
 
 Close that terminal afterwards, so the next command doesn't hit staging by accident.
 
@@ -224,6 +235,13 @@ were never affected. See the contract's known trade-offs.
   after that takes about a minute.
 - Logs: Render → **Logs**. Laravel writes to the log stream (`LOG_CHANNEL=stderr`).
 - Every push to `main` that touches `backend-php/` redeploys (Render's auto-deploy).
+- File size limits, from the outside in: Cloudflare takes requests up to 100 MB
+  (free plan); Apache's default `LimitRequestBody` is 1 GB; PHP takes
+  `upload_max_filesize=25M` and `post_max_size=26M` (the `Dockerfile`); then each
+  endpoint has its own, smaller one (imports 10 MB, exam papers and lecture
+  slides as in the contract). Raise the `Dockerfile` values first if an endpoint
+  ever needs more than 25 MB. A file over PHP's limit never reaches Laravel, so
+  the answer is a plain 413 or an empty-file 400 instead of the endpoint's message.
 
 ## Uploads: Supabase Storage
 

@@ -9,7 +9,16 @@ use App\Models\User;
  * Routes use them through the role middleware: ->middleware('role:'.Roles::list(Roles::STAFF)),
  * or simply ->middleware('role:hod,admin').
  *
- * Swap rules (can_request_swap / can_decide_swap) come with Eisha's swaps module.
+ * Who is who (decided 3 Dec):
+ *   admin        the five of us (personal emails, made by `admin:create`). Every
+ *                department in the Timetable, and the Archive's reviewers. Never
+ *                given or taken through the API.
+ *   coordinator  one per department: runs that department's Timetable (users,
+ *                HOD, rooms, timetable, swaps, makeups, events). A teacher who was
+ *                promoted; may or may not teach. Nothing in the Archive.
+ *   hod          one per department: that department's swaps, makeups, events,
+ *                rooms and timetable, as before.
+ *   teacher      anyone who signed up with name@numl.edu.pk.
  */
 final class Roles
 {
@@ -19,16 +28,31 @@ final class Roles
 
     public const HOD = 'hod';
 
+    public const COORDINATOR = 'coordinator';
+
     public const ADMIN = 'admin';
 
     /** Every role that exists. A 'role:' name outside this list is a typo (RoleNamesTest). */
-    public const ALL = [self::STUDENT, self::TEACHER, self::HOD, self::ADMIN];
+    public const ALL = [self::STUDENT, self::TEACHER, self::HOD, self::COORDINATOR, self::ADMIN];
 
     /** May upload files, manage software, request makeups. */
-    public const STAFF = [self::TEACHER, self::HOD, self::ADMIN];
+    public const STAFF = [self::TEACHER, self::HOD, self::COORDINATOR, self::ADMIN];
 
-    /** May manage rooms, events and timetable imports. */
-    public const ADMINS = [self::HOD, self::ADMIN];
+    /**
+     * WARNING: NOT "the admins". This is everyone who manages TIMETABLE data:
+     * rooms, events, timetable imports and swaps, so it includes HODs and
+     * coordinators. Never use it for an Archive check: the Archive's admins are
+     * Roles::ADMIN alone (UploadReview::canReview, ArchiveAccess). A HOD or
+     * coordinator only for their own department (managesDepartment()). Kept under
+     * this name because routes on 20+ branches already use it (review of #136).
+     */
+    public const ADMINS = [self::HOD, self::COORDINATOR, self::ADMIN];
+
+    /** One of each per department (a unique index on users), and never both. */
+    public const DEPARTMENT_LEADS = [self::HOD, self::COORDINATOR];
+
+    /** Roles a HOD or coordinator account can be moved between (never student or admin). */
+    public const DEPARTMENT_STAFF = [self::TEACHER, self::HOD, self::COORDINATOR];
 
     /** The one 403 message every role check uses (test_role_checks.py). */
     public const DENIED = 'You do not have permission for this action';
@@ -43,5 +67,21 @@ final class Roles
     public static function list(array $roles): string
     {
         return implode(',', $roles);
+    }
+
+    /**
+     * An admin (every department), or the HOD or coordinator OF this department.
+     * A null department (a shared room, a university-wide event) is admins only.
+     */
+    public static function managesDepartment(User $user, int|string|null $departmentId): bool
+    {
+        $role = self::of($user);
+        if ($role === self::ADMIN) {
+            return true;
+        }
+
+        return in_array($role, self::DEPARTMENT_LEADS, true)
+            && $departmentId !== null && $user->department_id !== null
+            && (int) $user->department_id === (int) $departmentId;
     }
 }

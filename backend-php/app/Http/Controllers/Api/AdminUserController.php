@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\Section;
 use App\Models\Teacher;
 use App\Models\User;
+use App\Services\RoleChange;
 use App\Services\Security;
 use App\Support\Identifiers;
 use App\Support\Paging;
@@ -22,7 +23,8 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * The admin's users screen ("What We Need for a Fully Working Website", 5-C).
- * Not in FastAPI: new in PHP. Admin only (routes/api.php).
+ * Not in FastAPI: new in PHP. Admins, and coordinators for their own department
+ * (routes/api.php; the rules are in RoleChange).
  *
  *   GET /api/admin/users        filter by role / department, or only staff not linked yet
  *   PUT /api/admin/users/{id}   link a teacher record, give a staff role, set the department,
@@ -33,10 +35,10 @@ use Illuminate\Support\Facades\Log;
  */
 class AdminUserController extends Controller
 {
-    /** Staff roles an admin may give. Student accounts stay students (their email proves it). */
-    private const STAFF_ROLES = [Roles::TEACHER, Roles::HOD, Roles::ADMIN];
+    /** Accounts that may have a teacher record. Admins never have one. */
+    private const STAFF_ROLES = Roles::DEPARTMENT_STAFF;
 
-    /** Roles that teach, so they need a teacher record. Admins never have one. */
+    /** Roles that teach, so they need a teacher record. A coordinator may not teach. */
     private const TEACHING_ROLES = [Roles::TEACHER, Roles::HOD];
 
     private const ROLL_TAKEN = 'That roll number belongs to another account';
@@ -44,6 +46,8 @@ class AdminUserController extends Controller
     /**
      * Users by name. ?role=, ?department_id=, ?unlinked=true (teachers and HODs with
      * no teacher record: the ones waiting to be linked), ?skip=&limit= (X-Total-Count).
+     * A coordinator sees only the teachers, HOD and coordinator of their own
+     * department, whatever the filters say.
      */
     public function index(Request $request): JsonResponse
     {
@@ -52,8 +56,11 @@ class AdminUserController extends Controller
             'department_id' => ['nullable', 'integer'],
             'unlinked' => ['sometimes', 'in:true,false,1,0'],
         ]);
+        $me = $request->user();
 
         $query = User::query()->with('teacher')->orderBy('name')
+            ->when(Roles::of($me) !== Roles::ADMIN, fn (Builder $b) => $b
+                ->where('department_id', $me->department_id)->whereIn('role', Roles::DEPARTMENT_STAFF))
             ->when($q['role'] ?? null, fn (Builder $b, $role) => $b->where('role', $role))
             ->when($q['department_id'] ?? null, fn (Builder $b, $id) => $b->where('department_id', $id))
             ->when(in_array($q['unlinked'] ?? null, ['true', '1'], true),
@@ -66,33 +73,46 @@ class AdminUserController extends Controller
 
     /**
      * Changes only the fields sent:
-     *   role           teacher, hod or admin; never your own; never for a student account
-     *   department_id  an existing department, or null (not for a HOD; for a student
-     *                  in a section, only that section's department)
+     *   role           teacher, hod or coordinator, for a teacher, HOD or coordinator
+     *                  account; never your own; one HOD and one coordinator per
+     *                  department (RoleChange). A coordinator who makes someone else
+     *                  coordinator hands over: they are a teacher from then on.
+     *   department_id  an existing department, or null (not for a HOD or coordinator;
+     *                  for a student in a section, only that section's department)
      *   teacher_id     link this account to a teacher record (one account per record),
      *                  or null to unlink; staff accounts only
      *   password       a new password (8+ chars) for an account that can't reset its
      *                  own: no email, and not an admin; every older token stops working
      *   roll_number    a student's roll number (se-9244330), or null to free it for
      *                  the student it really belongs to; one account per roll number
+     * A coordinator may send only role and teacher_id, for their own department's
+     * staff; the rest is for admins.
      */
     public function update(UpdateUserRequest $request, int $userId): AdminUserResource
     {
         $data = $request->validated();
+        $me = $request->user();
+        if (Roles::of($me) !== Roles::ADMIN && array_diff(array_keys($data), RoleChange::COORDINATOR_FIELDS) !== []) {
+            abort(403, 'A coordinator can change only role and teacher_id');
+        }
 
         $oldRole = null;
-        $user = DB::transaction(function () use ($data, $userId, $request, &$oldRole) {
+        $handedOver = false;
+        $user = DB::transaction(function () use ($data, $userId, $me, &$oldRole, &$handedOver) {
             $user = User::whereKey($userId)->lockForUpdate()->first() ?? abort(404, 'User not found');
+            if (! RoleChange::canManage($me, $user)) {
+                abort(404, 'User not found');   // another department's account: not theirs to see
+            }
             $oldRole = $user->role;
 
-            if (array_key_exists('role', $data) && $data['role'] !== $user->role) {
-                if ($user->id === $request->user()->id) {
-                    abort(400, "You can't change your own role");
+            if (array_key_exists('role', $data)) {
+                // The closure's own $me, read again under a lock: a hand over changes
+                // it too, and two requests from the same coordinator must queue here.
+                $me = User::whereKey($me->id)->lockForUpdate()->first();
+                $handedOver = RoleChange::apply($me, $user, $data['role']);
+                if ($handedOver) {
+                    $me->save();   // first, so checkLead() and the unique index see one coordinator
                 }
-                if ($user->role === Roles::STUDENT || ! in_array($data['role'], self::STAFF_ROLES, true)) {
-                    abort(400, 'Only staff accounts can get a staff role (teacher, hod or admin)');
-                }
-                $user->role = $data['role'];
             }
 
             if (array_key_exists('department_id', $data)) {
@@ -108,18 +128,21 @@ class AdminUserController extends Controller
                 }
                 $user->department_id = $data['department_id'];
             }
-            // A HOD without a department could never decide any swap (BE-07).
-            if ($user->role === Roles::HOD && $user->department_id === null) {
-                abort(400, 'department_id is required when role is hod');
+            // Only when this request changes them: an old HOD saved without a
+            // department (before the rule) can still get other edits, such as a
+            // teacher record; an admin gives them a department.
+            if ($user->isDirty(['role', 'department_id'])) {
+                RoleChange::checkLead($user);
             }
-            // Accounts without an email (admin-made staff, roster students) can't use
-            // forgot-password; the admin sets a new one and tells them. Old sessions end.
-            // Never an account with an email (it has forgot-password, and this would be
-            // a way into it) and never an admin's. The role it had BEFORE this request
-            // counts, so {role: "teacher", password} can't slip past. This is not a wall
-            // against a rogue admin: admins may change each other's roles, so demoting
-            // first, in another request, still works. It keeps admin passwords out of
-            // this screen, and every step is in the log (role changed, password set).
+            // A new password, from an admin only (a coordinator may send only role and
+            // teacher_id: RoleChange::COORDINATOR_FIELDS, checked before this). Only for
+            // accounts without an email (admin-made staff, roster students), which can't
+            // use forgot-password: the admin sets one and tells them. Old sessions end.
+            // Never for an account with an email (it has forgot-password, and this would
+            // be a way into it), and never an admin's: an admin is neither made nor
+            // changed here (RoleChange refuses role "admin" and any admin account), so
+            // an admin's password only changes through forgot-password or the
+            // admin:reset-password command. The password is never logged; the fact is.
             if (array_key_exists('password', $data)) {
                 // The admin check first: an admin with an email gets the admin message.
                 if ($oldRole === Roles::ADMIN || $user->role === Roles::ADMIN) {
@@ -137,11 +160,12 @@ class AdminUserController extends Controller
             try {
                 $user->save();
             } catch (UniqueConstraintViolationException) {   // taken by another account a moment ago
-                abort(409, self::ROLL_TAKEN);
+                abort(409, array_key_exists('roll_number', $data) ? self::ROLL_TAKEN
+                    : 'Someone else got that role a moment ago. Reload and try again.');
             }
 
             if (array_key_exists('teacher_id', $data)) {
-                $this->link($user, $data['teacher_id']);
+                $this->link($me, $user, $data['teacher_id']);
             }
 
             return $user;
@@ -149,10 +173,14 @@ class AdminUserController extends Controller
 
         if ($user->role !== $oldRole) {   // audit trail, only after the change was saved
             Log::info('Role changed', ['user_id' => $user->id, 'from' => $oldRole, 'to' => $user->role,
-                'by' => $request->user()->id]);
+                'by' => $me->id]);
+        }
+        if ($handedOver) {
+            Log::info('Role changed', ['user_id' => $me->id, 'from' => Roles::COORDINATOR, 'to' => Roles::TEACHER,
+                'by' => $me->id, 'handed_over_to' => $user->id]);
         }
         if (array_key_exists('password', $data)) {   // never the password itself
-            Log::info('Password set by admin', ['user_id' => $user->id, 'by' => $request->user()->id]);
+            Log::info('Password set by admin', ['user_id' => $user->id, 'by' => $me->id]);
         }
 
         return new AdminUserResource($user->fresh('teacher'));
@@ -186,7 +214,7 @@ class AdminUserController extends Controller
     }
 
     /** Points the teacher record at this account (and frees the record it had before), or unlinks. */
-    private function link(User $user, ?int $teacherId): void
+    private function link(User $me, User $user, ?int $teacherId): void
     {
         if ($teacherId === null) {
             Teacher::where('user_id', $user->id)->update(['user_id' => null]);
@@ -197,6 +225,7 @@ class AdminUserController extends Controller
             abort(400, 'Only staff accounts can be linked to a teacher record');
         }
         $teacher = Teacher::whereKey($teacherId)->lockForUpdate()->first() ?? abort(400, 'Teacher not found');
+        RoleChange::checkTeacherRecord($me, $teacher);
         if ($teacher->user_id !== null && $teacher->user_id !== $user->id) {
             abort(409, 'That teacher record is already linked to another account');
         }

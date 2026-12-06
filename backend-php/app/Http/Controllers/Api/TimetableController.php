@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\UnreadableFile;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TimetableEntryResource;
+use App\Models\Department;
 use App\Models\Section;
 use App\Models\TimetableEntry;
 use App\Services\TimetableImport\ImportIssue;
@@ -12,11 +14,13 @@ use App\Services\TimetableImport\TimetableLoader;
 use App\Services\TimetableImport\TimetableParser;
 use App\Services\TimetableImport\TimetableRow;
 use App\Support\DayTime;
+use App\Support\DryRun;
+use App\Support\Roles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -67,7 +71,8 @@ class TimetableController extends Controller
     }
 
     /**
-     * Upload a department timetable (.xlsx, .xls, .csv or .pdf). HOD/admin.
+     * Upload a department timetable (.xlsx, .xls, .csv or .pdf). An admin for any
+     * department; a HOD or coordinator for their own only.
      * dry_run=true (the default) only previews: nothing is saved. With
      * dry_run=false the classes are split into sections, courses, teachers and
      * rooms and saved in one transaction (all or nothing).
@@ -79,19 +84,20 @@ class TimetableController extends Controller
             'dry_run' => ['sometimes', 'nullable'],
             'file' => ['required', 'file'],
         ]);
-        $dryRun = filter_var($request->input('dry_run', true), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        if ($dryRun === null) {
-            throw ValidationException::withMessages(['dry_run' => 'Input should be a valid boolean']);
-        }
+        $dryRun = DryRun::from($request);   // missing or blank: true
 
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
         if (! in_array(strtolower(pathinfo($originalName, PATHINFO_EXTENSION)), SheetReader::EXTENSIONS, true)) {
-            abort(400, 'Upload an .xlsx, .csv or .pdf file');
+            abort(400, 'Upload an .xlsx, .xls, .csv or .pdf file');
         }
         $code = strtoupper(trim($request->input('department_code')));
         if (! in_array($code, TimetableParser::DEPARTMENTS, true)) {
             abort(422, 'department_code must be one of '.json_encode(TimetableParser::DEPARTMENTS));
+        }
+        $departmentId = Department::whereRaw('LOWER(code) = ?', [strtolower($code)])->orderBy('id')->value('id');
+        if (! Roles::managesDepartment($request->user(), $departmentId)) {
+            abort(403, "You can only upload your own department's timetable");
         }
         if ($file->getSize() > self::MAX_IMPORT_MB * 1024 * 1024) {
             abort(413, 'File too large (max '.self::MAX_IMPORT_MB.' MB)');
@@ -102,8 +108,12 @@ class TimetableController extends Controller
 
         try {
             $sheets = SheetReader::read($file->getRealPath(), $originalName);
-        } catch (Throwable $e) {   // a corrupt workbook, an encrypted or scanned PDF, ...
-            abort(400, 'Could not read the file: '.$e->getMessage());
+        } catch (UnreadableFile $e) {   // our own reader's message, written for the uploader
+            abort(400, $e->getMessage());
+        } catch (Throwable $e) {   // a corrupt workbook, an encrypted PDF, ...
+            // The library's own message can hold server paths: it goes to the log only.
+            Log::warning('Import: file not readable', ['file' => $originalName, 'error' => $e->getMessage()]);
+            abort(400, SheetReader::UNREADABLE);
         }
 
         $parsed = TimetableParser::parse($sheets, $code);

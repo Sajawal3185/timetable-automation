@@ -33,10 +33,10 @@ class Security
     /**
      * The one place that says how long a password must be for an account with this
      * role (review of #132): 12+ for an admin, 8+ for anyone else. Used wherever a
-     * password can be set for an admin: POST /api/auth/users with role admin,
-     * reset-password, admin:create and admin:reset-password. (PUT
-     * /api/admin/users/{id} never sets an admin's password, and there is no
-     * change-password endpoint.)
+     * password can be set for an admin: reset-password, admin:create and
+     * admin:reset-password (and POST /api/auth/users' validation, though since the
+     * coordinator role it refuses role admin anyway). PUT /api/admin/users/{id}
+     * never sets an admin's password, and there is no change-password endpoint.
      */
     public static function minPassword(?string $role): int
     {
