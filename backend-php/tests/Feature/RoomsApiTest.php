@@ -47,7 +47,8 @@ class RoomsApiTest extends TestCase
         $this->asRole('student');
 
         $this->getJson("/api/rooms/{$this->small->id}")->assertOk()
-            ->assertExactJson(['id' => $this->small->id, 'name' => 'R-1', 'capacity' => 30, 'building' => null]);
+            ->assertExactJson(['id' => $this->small->id, 'name' => 'R-1', 'capacity' => 30, 'building' => null,
+                'room_type' => 'lecture', 'department_id' => null]);
     }
 
     public function test_get_room_404(): void
@@ -72,16 +73,21 @@ class RoomsApiTest extends TestCase
         $this->asRole('teacher');
         $this->postJson('/api/rooms', $body)->assertForbidden();
         $this->asRole('admin');
-        $created = $this->postJson('/api/rooms', $body)->assertCreated();
-        $this->assertSame(['id' => $created->json('id'), ...$body], $created->json());
-        $rid = $created->json('id');
+        $created = $this->postJson('/api/rooms', $body)->assertCreated();   // an admin's room is shared unless said
+        $this->assertSame(['id' => $created->json('id'), ...$body, 'room_type' => 'lecture', 'department_id' => null], $created->json());
+        $shared = $created->json('id');
 
-        $this->asRole('hod');
+        $dept = Department::factory()->create();
+        $this->asRole('hod', ['department_id' => $dept->id]);
         $this->postJson('/api/rooms', $body)->assertStatus(409)
             ->assertExactJson(['detail' => 'A room with this name already exists']);
+        $this->putJson("/api/rooms/$shared", ['capacity' => 80])->assertForbidden()   // shared: admins only
+            ->assertExactJson(['detail' => "You can only manage your own department's rooms. Shared rooms and other departments' rooms are changed by an admin: ask one."]);
+        $rid = $this->postJson('/api/rooms', ['name' => 'R-10', 'capacity' => 45])->assertCreated()
+            ->assertJsonPath('department_id', $dept->id)->json('id');   // a HOD's room is their department's
         $this->putJson("/api/rooms/$rid", ['capacity' => 80])->assertOk()->assertJsonPath('capacity', 80);
         $this->putJson("/api/rooms/$rid", ['name' => 'R-1'])->assertStatus(409);
-        $this->putJson("/api/rooms/$rid", ['name' => 'R-9'])->assertOk();   // its own name is fine
+        $this->putJson("/api/rooms/$rid", ['name' => 'R-10'])->assertOk();   // its own name is fine
         $this->postJson('/api/rooms', ['name' => 'X', 'capacity' => 0])->assertStatus(422);
         $this->putJson('/api/rooms/999', ['capacity' => 10])->assertNotFound();
     }

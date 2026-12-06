@@ -14,6 +14,9 @@ class StoreRoomRequest extends FormRequest
             'name' => ['required', 'string', 'min:1', 'max:50'],
             'capacity' => ['required', new NotBlankInteger, 'integer', 'min:1', 'max:1000'],
             'building' => ['nullable', 'string', 'max:50'],
+            'room_type' => ['sometimes', 'string', 'in:lecture,lab'],
+            // the owning department; left out = the HOD's or coordinator's own, or shared (null) for an admin
+            'department_id' => ['sometimes', 'nullable', new NotBlankInteger, 'integer'],
         ];
     }
 }
