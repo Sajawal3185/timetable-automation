@@ -64,11 +64,9 @@ return [
         // Domains whose emails sign up as a teacher. Empty since 30 Nov: signup is
         // for students only (the Archive). Staff accounts are made by an admin
         // (POST /api/auth/users). SIGNUP_STAFF_DOMAINS=numl.edu.pk on Render would
-        // reopen teacher self-signup without a code change. Careful: env() returns ''
-        // for a variable that is SET but empty, and then ignores the default. An
-        // empty SIGNUP_STAFF_DOMAINS on Render therefore means "no staff domains"
-        // (teacher signup off), whatever the default here says. To use the default,
-        // delete the variable on Render instead of clearing its value.
+        // reopen teacher self-signup without a code change. The default here is
+        // empty, so an absent SIGNUP_STAFF_DOMAINS and an empty one do the same
+        // thing: no staff domains, teacher signup off.
         'staff_domains' => array_values(array_filter(array_map('trim',
             explode(',', strtolower((string) env('SIGNUP_STAFF_DOMAINS', '')))))),
 
