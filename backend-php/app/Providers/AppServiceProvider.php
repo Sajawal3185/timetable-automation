@@ -17,6 +17,7 @@ use Dedoc\Scramble\Support\RouteInfo;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
@@ -64,6 +65,11 @@ class AppServiceProvider extends ServiceProvider
 
         // FastAPI sends the object or list itself; Laravel would wrap it in {"data": ...}.
         JsonResource::withoutWrapping();
+
+        // A key that isn't fillable (User::role, for one) throws in development and in
+        // the tests instead of vanishing, so a create([... 'role' => ...]) that would
+        // quietly make a student fails loudly (review of #152). Production only drops it.
+        Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
 
         // 'throttle:auth' on login and activate (not in the Python backend; added
         // in review). 10 tries a minute per account per address stops password

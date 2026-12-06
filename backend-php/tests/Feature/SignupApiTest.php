@@ -113,6 +113,16 @@ class SignupApiTest extends TestCase
         $this->postJson('/api/auth/signup', $this->studentBody())->assertStatus(202);   // students still can
     }
 
+    public function test_a_teacher_is_linked_to_the_record_with_their_email(): void
+    {
+        // a coordinator's teachers list gave the record this email (DepartmentImport)
+        $record = Teacher::factory()->create(['name' => 'Mr. Ali Khan', 'department_id' => $this->se->id, 'email' => self::STAFF]);
+        Teacher::factory()->create(['name' => 'Someone Else', 'department_id' => $this->se->id]);
+
+        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
+        $this->verify(self::STAFF)->assertOk()->assertJsonPath('user.teacher_id', $record->id);
+    }
+
     public function test_closing_staff_signup_stops_open_signups_too(): void
     {
         $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
@@ -145,16 +155,6 @@ class SignupApiTest extends TestCase
         $this->postJson('/api/auth/signup', $this->staffBody(['email' => 'ali.khan+2@numl.edu.pk']))->assertStatus(400)
             ->assertExactJson(['detail' => 'Use your NUML email as it is, without a "+" part.']);
         $this->assertSame([], $this->outbox);
-    }
-
-    public function test_a_teacher_is_linked_to_the_record_with_their_email(): void
-    {
-        // a coordinator's teachers list gave the record this email (DepartmentImport)
-        $record = Teacher::factory()->create(['name' => 'Mr. Ali Khan', 'department_id' => $this->se->id, 'email' => self::STAFF]);
-        Teacher::factory()->create(['name' => 'Someone Else', 'department_id' => $this->se->id]);
-
-        $this->postJson('/api/auth/signup', $this->staffBody())->assertStatus(202);
-        $this->verify(self::STAFF)->assertOk()->assertJsonPath('user.teacher_id', $record->id);
     }
 
     /** Called by the fake sender. */

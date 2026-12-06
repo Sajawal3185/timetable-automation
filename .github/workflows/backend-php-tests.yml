@@ -108,7 +108,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/no-such-thing)" = 404
           curl -fsS localhost:8080/docs > /dev/null
           # A real login + /me: proves the Authorization header reaches PHP through Apache.
-          docker exec api php artisan tinker --execute="App\Models\User::create(['name'=>'CI','identifier'=>'ci-admin','role'=>'admin','password_hash'=>App\Services\Security::hashPassword('ci-password-1')]);"
+          docker exec api php artisan tinker --execute="App\Models\User::forceCreate(['name'=>'CI','identifier'=>'ci-admin','role'=>'admin','password_hash'=>App\Services\Security::hashPassword('ci-password-1')]);"
           TOKEN=$(curl -fsS -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
             -d '{"identifier":"ci-admin","password":"ci-password-1"}' | jq -r .token)
           curl -fsS localhost:8080/api/auth/me -H "Authorization: Bearer $TOKEN" | grep -q '"identifier":"ci-admin"'
