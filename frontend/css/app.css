@@ -1841,3 +1841,70 @@ body.tt-page {
   border-radius: 8px;
   font: inherit;
 }
+
+/* =========================================================
+   PAGE: MY TIMETABLE  (my-timetable.html)
+   A student's week, one column per day (scrolls sideways on
+   phones). Everything is scoped by .timetable-page.
+   ========================================================= */
+.timetable-page .page-body { max-width: 1200px; }
+
+.timetable-page .tt-today,
+.timetable-page .tt-day {
+  background: white;
+  border-radius: 14px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  padding: 16px;
+}
+
+.timetable-page .tt-today { margin-bottom: 18px; border-top: 4px solid var(--blue); }
+.timetable-page .tt-today h2 { margin: 0 0 12px; font-size: 18px; color: var(--navy); }
+.timetable-page .tt-today-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.timetable-page .tt-week {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(190px, 1fr);
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.timetable-page .tt-day h2 { margin: 0 0 10px; font-size: 15px; color: var(--navy); }
+.timetable-page .tt-day.today { outline: 2px solid var(--blue); }
+.timetable-page .tt-week:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 14px; }
+.timetable-page .tt-upcoming { margin: 18px 0 0; border-top-color: #b45309; }
+
+.timetable-page .tt-class {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--bg);
+  border-left: 4px solid var(--blue);
+  border-radius: 8px;
+}
+.timetable-page .tt-class:last-child { margin-bottom: 0; }
+.timetable-page .tt-class strong { color: var(--navy); }
+.timetable-page .tt-class small { color: var(--muted); }
+.timetable-page .tt-time { font-weight: 700; color: var(--blue); }
+
+.timetable-page .tt-class.makeup { border-left-color: #b45309; background: #fff7ed; }
+.timetable-page .tt-tag {
+  width: fit-content;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: white;
+  background: #b45309;   /* about 5:1 with white text (WCAG AA) */
+  border-radius: 10px;
+}
+
+.timetable-page .tt-free { margin: 0; font-size: 13px; color: var(--muted); }
