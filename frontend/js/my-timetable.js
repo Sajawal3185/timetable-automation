@@ -118,7 +118,12 @@
   const PAGE_MAX = 500;
   let namesMissing = false;
   const optional = (p, paged) => NUML.api(p)
-    .then((list) => { if (paged && Array.isArray(list) && list.length >= PAGE_MAX) namesMissing = true; return list; })
+    .then((list) => {
+      // A 200 that isn't a list (say {}) is a failed list too: noted, never thrown.
+      if (!Array.isArray(list)) { namesMissing = true; return []; }
+      if (paged && list.length >= PAGE_MAX) namesMissing = true;
+      return list;
+    })
     .catch(() => { namesMissing = true; return []; });
   let entries, makeups, courses, rooms, sections, teachers;
   try {
@@ -149,7 +154,10 @@
   // backend counts it (GET /api/rooms/empty), so it is in the grid every week and
   // its card says "every <day>, no date set".
   const shown = (Array.isArray(makeups) ? makeups : [])
-    .filter((m) => !m.status || m.status === "scheduled")
+    // Only scheduled ones. Both backends always send status (NOT NULL, default
+    // "scheduled") and GET /api/makeup returns only scheduled ones, so one without
+    // a status would be a broken answer: left out, not guessed at.
+    .filter((m) => m.status === "scheduled")
     .map((m) => (dateOf(m) ? { ...m, day_of_week: weekdayOf(dateOf(m)) } : m));   // the date decides the column
   const thisWeek = shown.filter((m) => !dateOf(m) || (dateOf(m) >= weekStart && dateOf(m) <= weekEnd));
   const later = shown.filter((m) => dateOf(m) > weekEnd)

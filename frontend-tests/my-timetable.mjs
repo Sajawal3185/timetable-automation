@@ -82,7 +82,8 @@ console.log("1b. This week's makeups from Monday on; weekend days only when need
     // Review of #134: no date (every Tuesday), a row whose day disagrees with its
     // date (Friday's date, saved as Wednesday), and one that isn't scheduled.
     makeup(904, "Tuesday", null, "Makeup with no date"), makeup(905, "Wednesday", plus(4), "Makeup dated Friday"),
-    { ...makeup(906, "Thursday", plus(3), "Cancelled makeup"), status: "cancelled" }];
+    { ...makeup(906, "Thursday", plus(3), "Cancelled makeup"), status: "cancelled" },
+    (({ status, ...m }) => m)(makeup(907, "Thursday", plus(3), "Makeup with no status"))];
   const { d, errors } = await open("my-timetable.html", student, { wait: 2500, setup(w) {
     const real = w.fetch;
     w.fetch = (u, o) => /\/api\/makeup\?/.test(String(u))
@@ -102,6 +103,7 @@ console.log("1b. This week's makeups from Monday on; weekend days only when need
   check(/Makeup dated Friday/.test(col("Friday").textContent) && !/Makeup dated Friday/.test(col("Wednesday").textContent),
     "a makeup goes in its date's column, even if its day_of_week says otherwise");
   check(!/Cancelled makeup/.test(d.body.textContent), "a makeup that isn't scheduled is not shown");
+  check(!/Makeup with no status/.test(d.body.textContent), "a makeup with no status is not shown either (Amna's 6 Dec review)");
   check($(d, "ttMsg").textContent === "", "all names loaded: no note");
   check(errors.length === 0, "no page errors " + errors.join("; "));
 }
@@ -114,6 +116,18 @@ console.log("1c. A name list that fails is noted, not hidden (review of #134)");
   } });
   check(d.querySelectorAll(".tt-class").length > 0 && /Teacher #\d+/.test($(d, "ttWeek").textContent), "the week still shows, with teacher numbers");
   check(/Some names could not be loaded/.test($(d, "ttMsg").textContent), "  and a note says why: " + $(d, "ttMsg").textContent);
+}
+
+console.log("1d. A name list that answers 200 but isn't a list is noted too (Amna's 6 Dec review)");
+{
+  const { d, errors } = await open("my-timetable.html", "se-9244330", { wait: 2500, setup(w) {
+    const real = w.fetch;
+    w.fetch = (u, o) => /\/api\/teachers/.test(String(u))
+      ? Promise.resolve(new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })) : real(u, o);
+  } });
+  check(d.querySelectorAll(".tt-class").length > 0 && /Teacher #\d+/.test($(d, "ttWeek").textContent), "the week still shows, with teacher numbers");
+  check(/Some names could not be loaded/.test($(d, "ttMsg").textContent), "  and the note shows: " + $(d, "ttMsg").textContent);
+  check(errors.length === 0, "  no page errors " + errors.join("; "));
 }
 
 console.log("2. Another section's student sees only their own classes");
