@@ -9,6 +9,7 @@ from #86.)
 |---|---|
 | `archive-auth.mjs` | The Archive's student login (NUML email only: a roll number or ID is refused in the page; teachers and admins turned away, token thrown away), the admin login (students and HODs turned away; no signup link, a forgot link for admins), which login page a logged-out visitor gets, student-only signup (in the page and on the server), a taken roll number, wrong code, 5 wrong codes closing the form, forgot password, HOD 403 on the review queue, mock-mode notice |
 | `my-timetable.mjs` | My Timetable: a student's section week with the Archive login only (names resolved, days in order, today marked, the Today box), another section's student, teachers and admins pointed to the Timetable app, the dashboard links, mock mode. Makeup checks with `WITH_MAKEUPS=1`: this week's in the grid, last week's left out, a later one under Upcoming makeups. A stubbed makeup list checks that one earlier this week stays in the grid, the week before is left out, and Saturday/Sunday show only when they have a class or are today. The role from `/api/auth/me` wins over the saved one. Also: a student gets 403 on every timetable/makeup/swap write and on another section's timetable and makeups, and `/api/teachers` gives them only id, name, department |
+| `timetable-auth.mjs` | The Timetable is staff-only: its login (forgot link, no signup, students pointed to the Archive), staff log in on the Timetable only, a student (or an old student session on any Timetable page) is handed to the Archive's My Timetable with the exact same token, `tt-api.js` answers (an empty or non-JSON 2xx is an error, 204 is not; Laravel and FastAPI error shapes; timeout; no network; no Authorization on public calls), the teacher's week still works, staff forgot password end to end (an admin), a staff ID with no email gets the same answer and no code, lock vs per-address limit, mock mode |
 
 ## Run them
 
@@ -69,8 +70,9 @@ admin password that section 7 logs in with), so run a script whole, never one se
 
    ```bash
    npm install
-   npm test                                  # both scripts
+   npm test                                  # all three scripts, one after another
    TZ=UTC WITH_MAKEUPS=1 npm run timetable   # My Timetable with the makeup checks
+   npm run tt-auth                           # the Timetable's staff login and forgot password
    ```
 
 Each script prints `ok` or `FAIL` per check and ends with `ALL PASSED` or
