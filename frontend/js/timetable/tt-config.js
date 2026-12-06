@@ -52,6 +52,7 @@ window.TT_CONFIG = Object.freeze({
         swaps: "swaps.html",
         approvals: "swap-approvals.html",
         makeup: "makeup.html",
+        department: "department.html",
         admin: "admin.html"
     }),
 
@@ -59,7 +60,7 @@ window.TT_CONFIG = Object.freeze({
     START_PAGE: Object.freeze({
         teacher: "timetable.html",
         hod: "swap-approvals.html",
-        coordinator: "swap-approvals.html",
+        coordinator: "department.html",
         admin: "admin.html"
     })
 });

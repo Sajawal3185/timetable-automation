@@ -1908,3 +1908,65 @@ body.tt-page {
 }
 
 .timetable-page .tt-free { margin: 0; font-size: 13px; color: var(--muted); }
+
+/* ===== My Department (html/timetable/department.html) =====
+   Tabs over four panels; tables that scroll sideways on a phone. */
+.dept-page .dp-pick { display: flex; align-items: center; gap: 12px; padding: 14px 18px; }
+.dept-page .dp-pick label { margin: 0; font-weight: bold; }
+.dept-page .dp-pick select { min-width: 260px; padding: 8px 10px; border: 1px solid var(--tt-field-line); border-radius: 8px; background: var(--tt-tint); font-family: inherit; }
+
+.dept-page .dp-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.dept-page .dp-tab {
+  padding: 9px 18px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--navy);
+  background: white;
+  border: 2px solid var(--tt-field-line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.dept-page .dp-tab:hover { background: var(--tt-tint); }
+.dept-page .dp-tab.active { color: white; background: var(--blue); border-color: var(--blue); }
+.dept-page .dp-tab:focus-visible { outline: 3px solid #7cc4ff; outline-offset: 2px; }
+
+.dept-page .dp-hint { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.dept-page .dp-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.dept-page .dp-check { display: flex; align-items: center; gap: 8px; font-weight: normal; }
+.dept-page .dp-check input { width: auto; }
+
+.dept-page .dp-table-wrap { overflow-x: auto; margin: 0 0 16px; border: 1px solid var(--tt-line); border-radius: 12px; }
+.dept-page .dp-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }
+.dept-page .dp-table th,
+.dept-page .dp-table td { padding: 10px 12px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--tt-line); }
+.dept-page .dp-table thead th { color: var(--navy); background: var(--tt-tint); font-size: 13px; }
+.dept-page .dp-table tbody tr:last-child td { border-bottom: 0; }
+.dept-page .dp-table strong { color: var(--navy); }
+.dept-page .dp-table select,
+.dept-page .dp-table input {
+  width: 100%;
+  min-width: 90px;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 14px;
+  border: 1px solid var(--tt-field-line);
+  border-radius: 8px;
+  background: var(--tt-tint);
+}
+.dept-page .dp-table input:focus,
+.dept-page .dp-table select:focus { outline: none; border-color: var(--blue); background: white; }
+.dept-page .dp-shared td { color: var(--muted); }
+.dept-page .dp-desc { display: block; color: var(--muted); }
+
+.dept-page .dp-row-actions { white-space: nowrap; }
+.dept-page .dp-row-actions .btn + .btn { margin-left: 6px; }
+.dept-page .btn.small { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
+.dept-page .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+.dept-page .dp-you { font-size: 13px; color: var(--muted); }
+
+.dept-page .dp-role { padding: 2px 10px; font-size: 12px; font-weight: 700; border-radius: 10px; color: var(--navy); background: var(--tt-tint); }
+.dept-page .dp-role.hod { color: white; background: var(--blue); }
+.dept-page .dp-role.coordinator { color: white; background: var(--tt-makeup); }
+
+.dept-page .dp-report h3 { margin: 16px 0 8px; font-size: 16px; color: var(--navy); }

@@ -28,6 +28,7 @@
     { href: P.swaps, label: "Swap Requests", roles: ["teacher"] },
     { href: P.approvals, label: "Swap Approvals", roles: ["hod", "coordinator", "admin"] },
     { href: P.makeup, label: "Makeup Classes", roles: ["teacher", "hod", "coordinator"] },
+    { href: P.department, label: "Department", roles: ["hod", "coordinator", "admin"] },
     { href: P.admin, label: "Admin", roles: ["admin"] }
   ];
 
@@ -91,13 +92,21 @@
     clear(nav);
     nav.setAttribute("aria-label", "Timetable navigation");
 
-    // Text logo, the way back to the Archive. It replaces the header's own
-    // "Back to NUML Archive" line, which is hidden on pages that have this nav.
-    const logo = el("a", { className: "tt-logo", attrs: { href: P.archive, "aria-label": "Back to NUML Archive" } }, [
-      el("span", { className: "tt-logo-arrow", text: "←", attrs: { "aria-hidden": "true" } }),
-      document.createTextNode(" NUML "),
-      el("span", { className: "tt-logo-accent", text: "Archive" })
-    ]);
+    // Text logo. It replaces the header's own "Back to NUML Archive" line,
+    // which is hidden on pages that have this nav. Only an admin uses both
+    // apps: the Archive answers 403 to teachers, HODs and coordinators (#140),
+    // so their logo stays in the Timetable and leads to their start page.
+    const toArchive = me.role === "admin";
+    const logo = toArchive
+      ? el("a", { className: "tt-logo", attrs: { href: P.archive, "aria-label": "Back to NUML Archive" } }, [
+        el("span", { className: "tt-logo-arrow", text: "←", attrs: { "aria-hidden": "true" } }),
+        document.createTextNode(" NUML "),
+        el("span", { className: "tt-logo-accent", text: "Archive" })
+      ])
+      : el("a", { className: "tt-logo", attrs: { href: C.START_PAGE[me.role] || P.timetable, "aria-label": "NUML Timetable, your start page" } }, [
+        document.createTextNode("NUML "),
+        el("span", { className: "tt-logo-accent", text: "Timetable" })
+      ]);
     const back = document.querySelector(".page-head > .back-link");
     if (back) back.hidden = true;
 
@@ -265,8 +274,8 @@
      has the same email. */
   function unlinkedHelp(me) {
     return me.role === "coordinator"
-      ? "Link it to your record yourself, or ask an admin."
-      : "Your department's coordinator (or an admin) links it.";
+      ? "Link it to your record yourself under Department → Staff, or ask an admin."
+      : "Your department's coordinator (or an admin) links it on the Department page.";
   }
 
   window.TT = {
