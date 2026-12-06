@@ -161,7 +161,9 @@ class TimetableEditTest extends TestCase
 
         $this->postJson('/api/timetable', ['section_id' => $this->a->id, 'course_id' => $this->dld->id, 'teacher_id' => $this->abbas->id,
             'room_id' => $this->lab->id, 'day_of_week' => 'Monday', 'start_time' => '08:00', 'end_time' => '08:50', 'group_label' => 'Group B'])
-            ->assertCreated()->assertJsonPath('section_id', $this->a->id);
+            ->assertCreated()->assertJsonPath('group_label', 'Group B');
+        $groups = collect($this->getJson("/api/timetable?section_id={$this->a->id}")->assertOk()->json())->pluck('group_label')->sort()->values()->all();
+        $this->assertSame(['Group A', 'Group B'], $groups);
         $this->postJson('/api/timetable', ['section_id' => $this->a->id, 'course_id' => $this->web->id, 'day_of_week' => 'Monday',
             'start_time' => '08:00', 'end_time' => '08:50', 'group_label' => 'Group A'])
             ->assertStatus(409);   // the same group twice is

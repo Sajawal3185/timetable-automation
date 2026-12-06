@@ -70,6 +70,7 @@ class TimetableApiTest extends TestCase
             'id' => $first->id, 'section_id' => $this->section->id, 'course_id' => $first->course_id,
             'teacher_id' => $this->teacher->id, 'room_id' => $first->room_id,
             'day_of_week' => 'Monday', 'start_time' => '08:30:00', 'end_time' => '10:00:00',
+            'group_label' => null,   // new in PHP: "Group A" for a lab split into groups
         ], $rows[0]);
     }
 

@@ -150,7 +150,7 @@ A row adds what is missing and updates what is there; an **empty cell never clea
 | PUT | `/api/timetable/{id}` *(PHP only)* | same | change a class: any of the fields above; only the ones sent change. `200` with the entry object |
 | DELETE | `/api/timetable/{id}` *(PHP only)* | same | remove a class, and the swap requests about it. `204` |
 
-Entry object: `{id, section_id, course_id, teacher_id, room_id, day_of_week, start_time, end_time}`.
+Entry object: `{id, section_id, course_id, teacher_id, room_id, day_of_week, start_time, end_time}`; the PHP backend adds `group_label` (`"Group A"` when a lab is split into groups, otherwise `null`).
 
 Import response (`dry_run=true` saves nothing):
 
