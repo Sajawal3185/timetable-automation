@@ -9,6 +9,8 @@
          account has it, and signup tells a student to ask an admin then)
      PUT /api/admin/users/{id} {password}      only for an account with no email
          (a roster student who can't use Forgot password); their old sessions end
+     PUT /api/admin/users/{id} {section_id}    move them to another section (their
+         department follows it); students can also do it on My Timetable
 
    The backend checks the role on every call; the check below only keeps
    others off the page. Text from the server goes in with textContent only.
@@ -163,8 +165,59 @@
     }
 
     const tr = el("tr");
-    tr.append(who, email, el("td", null, where(u) || "—"), rollCell, passCell);
+    tr.append(who, email, sectionCell(u), rollCell, passCell);
     return tr;
+  }
+
+  /* Section: every section, grouped by department; Save section moves the student there.
+     Without the section list (it failed to load), the cell only says where they are. */
+  function sectionCell(u) {
+    const cell = el("td", "st-roll");
+    if (!sectionById.size) {
+      cell.textContent = where(u) || "—";
+      return cell;
+    }
+    const select = el("select");
+    select.setAttribute("aria-label", "Section of " + u.name);
+    const option = (value, text) => { const o = el("option", null, text); o.value = value; return o; };
+    if (u.section_id == null || !sectionById.has(u.section_id)) select.appendChild(option("", "No section"));
+    const groups = new Map();
+    sectionById.forEach((s) => {
+      if (!groups.has(s.department_id)) groups.set(s.department_id, []);
+      groups.get(s.department_id).push(s);
+    });
+    const deptLabel = (id) => (deptById.get(id) || {}).name || "Department #" + id;
+    [...groups.keys()].sort((a, b) => deptLabel(a).localeCompare(deptLabel(b))).forEach((id) => {
+      const group = el("optgroup");
+      group.label = deptLabel(id);
+      groups.get(id).forEach((s) => group.appendChild(option(String(s.id), s.name)));
+      select.appendChild(group);
+    });
+    select.value = u.section_id != null && sectionById.has(u.section_id) ? String(u.section_id) : "";
+    cell.append(select, button("Save section", () => {
+      if (select.value === "" || Number(select.value) === u.section_id) {
+        show(select.value === "" ? "Choose a section first." : u.name + " is already in that section.", "error");
+        return;
+      }
+      saveSection(u, Number(select.value));
+    }, true));
+    return cell;
+  }
+
+  async function saveSection(u, sectionId) {
+    show("Saving…");
+    try {
+      await NUML.api("/api/admin/users/" + u.id, { method: "PUT", body: { section_id: sectionId } });
+    } catch (err) {
+      show(err.message, "error");
+      return;
+    }
+    const name = (sectionById.get(sectionId) || {}).name || "section #" + sectionId;
+    if (!(await search())) {
+      show("Saved, but the list could not be refreshed: " + $("stMsg").textContent, "error");
+      return;
+    }
+    show(u.name + " is now in " + name + ".", "ok");
   }
 
   async function saveRoll(u, value) {
