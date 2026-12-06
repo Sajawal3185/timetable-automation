@@ -44,7 +44,9 @@
       // one elsewhere; chosen BEFORE anything is cleared, like logout()
       const loginPage = NUML.loginPage ? NUML.loginPage() : LOGIN_PAGE;
       NUML.clearToken();
-      if (!location.pathname.endsWith(LOGIN_PAGE)) location.href = loginPage;
+      // "login.html", or "login" under Netlify's Pretty URLs
+      const here = location.pathname.split("/").pop().toLowerCase();
+      if (here !== LOGIN_PAGE && here + ".html" !== LOGIN_PAGE) location.href = loginPage;
       throw new Error("Unauthorized");
     }
 
