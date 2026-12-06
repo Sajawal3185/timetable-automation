@@ -288,6 +288,17 @@ class MakeupApiTest extends TestCase
         ]);
     }
 
+    public function test_class_date_must_fall_on_day_of_week(): void
+    {
+        $this->asRole('admin');
+
+        $this->postJson('/api/makeup', $this->booking(['class_date' => '2026-12-02']))   // a Wednesday
+            ->assertStatus(422)->assertExactJson(['detail' => 'class_date 2026-12-02 is a Wednesday, not a Tuesday']);
+        $this->assertSame(0, MakeupClass::count());
+        $this->postJson('/api/makeup', $this->booking(['class_date' => '2026-12-01']))->assertCreated();   // a Tuesday
+        $this->postJson('/api/makeup', $this->booking(['start_time' => '12:00', 'end_time' => '13:00']))->assertCreated();   // no date: any Tuesday
+    }
+
     private function booking(array $changes = []): array
     {
         return [
