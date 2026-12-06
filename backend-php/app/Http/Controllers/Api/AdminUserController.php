@@ -95,6 +95,7 @@ class AdminUserController extends Controller
      *                  coordinator hands over: they are a teacher from then on.
      *   department_id  an existing department, or null (not for a HOD or coordinator;
      *                  for a student in a section, only that section's department)
+     *   section_id     a student's section, which sets their department too; or null
      *   teacher_id     link this account to a teacher record (one account per record),
      *                  or null to unlink; staff accounts only
      *   password       a new password (8+ chars) for an account that can't reset its
@@ -128,6 +129,18 @@ class AdminUserController extends Controller
                 $handedOver = RoleChange::apply($me, $user, $data['role']);
                 if ($handedOver) {
                     $me->save();   // first, so checkLead() and the unique index see one coordinator
+                }
+            }
+
+            // First, so a department sent with it is checked against the NEW section.
+            if (array_key_exists('section_id', $data)) {
+                if ($user->role !== Roles::STUDENT) {
+                    abort(400, 'Only a student has a section');
+                }
+                $section = $data['section_id'] === null ? null : (Section::find($data['section_id']) ?? abort(400, 'Section not found'));
+                $user->section_id = $section?->id;
+                if ($section !== null) {
+                    $user->department_id = $section->department_id;   // like signup: the section's department
                 }
             }
 
