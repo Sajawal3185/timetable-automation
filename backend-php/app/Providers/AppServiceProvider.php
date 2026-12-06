@@ -85,6 +85,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perHour(UploadReview::hourlyLimit($user))->by('uploads:'.($user?->id ?? ClientIp::of($request)));
         });
 
+        // Signup, verify, resend, forgot and reset: per address, on top of EmailCodes'
+        // per-email limits (one code a minute, 5 wrong tries an hour). Generous, since
+        // a whole campus can share one address; it stops one machine hammering them.
+        RateLimiter::for('email-codes', fn (Request $request) => Limit::perMinute((int) config('timetable.signup.per_address_per_minute'))
+            ->by('codes:'.ClientIp::of($request)));
+
         RateLimiter::for('auth', function (Request $request) {
             // The same Identifiers::normalize() as login and activate (trim + lowercase),
             // so "Ali", "ali" and " ALI " share one budget.

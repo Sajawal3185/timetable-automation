@@ -67,14 +67,17 @@ Route::prefix('events')->controller(EventController::class)->group(function () {
 });
 
 // --- signup and forgot password (#93's routers/signup.py), all public ------------
-// Per-email limits live in EmailCodes: one code a minute, 5 tries per code.
+// Per-email limits live in EmailCodes: one code a minute, 5 wrong tries an hour.
+// throttle:email-codes adds a per-address limit (AppServiceProvider).
 Route::prefix('auth')->controller(SignupController::class)->group(function () {
     Route::get('/signup-options', 'options');
-    Route::post('/signup', 'signup');
-    Route::post('/verify-email', 'verify');
-    Route::post('/resend-code', 'resend');
-    Route::post('/forgot-password', 'forgot');
-    Route::post('/reset-password', 'reset');
+    Route::middleware('throttle:email-codes')->group(function () {
+        Route::post('/signup', 'signup');
+        Route::post('/verify-email', 'verify');
+        Route::post('/resend-code', 'resend');
+        Route::post('/forgot-password', 'forgot');
+        Route::post('/reset-password', 'reset');
+    });
 });
 
 // --- exam papers (routers/exams.py) -------------------------------------------
@@ -85,9 +88,9 @@ Route::prefix('exam-papers')->controller(ExamPaperController::class)->middleware
     Route::get('/{paperId}', 'show')->whereNumber('paperId');
     Route::get('/{paperId}/download', 'download')->whereNumber('paperId');
     Route::delete('/{paperId}', 'destroy')->whereNumber('paperId');
-    // HOD of the course's department or an admin (checked in UploadReview::decide)
-    Route::post('/{paperId}/approve', 'approve')->whereNumber('paperId')->middleware('role:'.Roles::list(Roles::ADMINS));
-    Route::post('/{paperId}/reject', 'reject')->whereNumber('paperId')->middleware('role:'.Roles::list(Roles::ADMINS));
+    // Admins only (the Archive is admin-run since 1 Dec; checked again in UploadReview::decide)
+    Route::post('/{paperId}/approve', 'approve')->whereNumber('paperId')->middleware('role:'.Roles::ADMIN);
+    Route::post('/{paperId}/reject', 'reject')->whereNumber('paperId')->middleware('role:'.Roles::ADMIN);
 });
 
 // --- health -------------------------------------------------------------------
@@ -102,9 +105,9 @@ Route::prefix('lecture-materials')->controller(LectureMaterialController::class)
     Route::get('/{materialId}', 'show')->whereNumber('materialId');
     Route::get('/{materialId}/download', 'download')->whereNumber('materialId');
     Route::delete('/{materialId}', 'destroy')->whereNumber('materialId');
-    // HOD of the course's department or an admin (checked in UploadReview::decide)
-    Route::post('/{materialId}/approve', 'approve')->whereNumber('materialId')->middleware('role:'.Roles::list(Roles::ADMINS));
-    Route::post('/{materialId}/reject', 'reject')->whereNumber('materialId')->middleware('role:'.Roles::list(Roles::ADMINS));
+    // Admins only (the Archive is admin-run since 1 Dec; checked again in UploadReview::decide)
+    Route::post('/{materialId}/approve', 'approve')->whereNumber('materialId')->middleware('role:'.Roles::ADMIN);
+    Route::post('/{materialId}/reject', 'reject')->whereNumber('materialId')->middleware('role:'.Roles::ADMIN);
 });
 
 // --- makeup classes (routers/makeup.py) --------------------------------------
