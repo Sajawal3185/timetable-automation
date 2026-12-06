@@ -1,7 +1,7 @@
 /* ==========================================================================
    tt-department.js  -  department.html: "My Department" (decided 3 Dec).
 
-   One department, four tabs:
+   One department, five tabs:
      Staff    coordinators and admins only (backend RoleChange):
               GET /api/admin/users?role=&department_id=   the department's staff
               GET /api/teachers?department_id=            its teacher records
@@ -23,6 +23,9 @@
               first. One class is changed on the Department Timetable page.
      Rooms    GET /api/rooms?department_id=   the department's rooms + shared ones
               POST /api/rooms, PUT /api/rooms/{id}   own rooms (an admin: all)
+     Sections GET /api/sections?department_id=, PUT /api/sections/{id}
+              {student_count}: makeup classes pick rooms by it, and a
+              section made by a timetable upload has none
      Events   GET /api/events?department_id=  the department's + university-wide
               POST, PUT, DELETE /api/events/{id}     own events (an admin: all)
 
@@ -166,7 +169,7 @@
   }
 
   const hash = window.location.hash.replace("#", "");
-  const fromHash = { staff: "dpStaff", uploads: "dpUploads", rooms: "dpRooms", events: "dpEvents" }[hash];
+  const fromHash = { staff: "dpStaff", uploads: "dpUploads", rooms: "dpRooms", sections: "dpSections", events: "dpEvents" }[hash];
   openTab(fromHash && (fromHash !== "dpStaff" || runsStaff) ? fromHash : (runsStaff ? "dpStaff" : "dpUploads"));
 
   function loadAll() {
@@ -175,7 +178,7 @@
     document.title = title + " | NUML Timetable Automation";
     resetUpload();
     cancelEdit();
-    return Promise.all([loadStaff(), loadRooms(), loadEvents()]);
+    return Promise.all([loadStaff(), loadRooms(), loadSections(), loadEvents()]);
   }
 
   /* ---- Staff (coordinators and admins) ------------------------------------ */
@@ -399,6 +402,7 @@
       checkedFile = null;
       msg("dpUploadMsg", "Saved " + what + ".", "ok");
       if (kind === "rooms" || kind === "timetable") loadRooms();
+      if (kind === "sections" || kind === "timetable") loadSections();
       if (kind === "teachers" || kind === "timetable") loadStaff();
     }
   }
@@ -523,6 +527,85 @@
     await loadRooms();
     msg("dpRoomsMsg", done, "ok");
   }
+
+  /* ---- Sections: student counts ------------------------------------------ */
+  let sectionRows = [];   // [{section, input}] of the table on screen
+
+  async function loadSections() {
+    const tableEl = $("dpSectionsTable");
+    const forDept = dept;
+    TT.clear(tableEl);
+    sectionRows = [];
+    let sections;
+    try {
+      sections = await api.request("GET", "/api/sections", { query: { department_id: forDept.id } });
+    } catch (err) {
+      if (forDept === dept) fail("dpSectionsMsg", err);
+      return;
+    }
+    if (forDept !== dept) return;
+    $("dpSectionsEmpty").hidden = sections.length > 0;
+    $("dpSectionsSaveAll").hidden = sections.length === 0;
+    const missing = sections.filter((s) => s.student_count == null).length;
+    $("dpSectionsWarn").hidden = missing === 0;
+    $("dpSectionsWarn").textContent = missing === sections.length
+      ? "No section has a student count yet, so no makeup class can be booked. Type them below."
+      : missing + " of " + sections.length + " sections have no student count: makeup classes can't be booked for them.";
+    if (!sections.length) return;
+    tableEl.appendChild(headRow(["Section", "Students", ""]));
+    tableEl.appendChild(el("tbody", {}, sections.map(sectionRow)));
+  }
+
+  function sectionRow(s) {
+    const input = el("input", { attrs: { type: "number", min: "1", max: "1000", placeholder: "Not set",
+      value: s.student_count == null ? "" : String(s.student_count), "aria-label": "Students in " + s.name } });
+    const row = { section: s, input };
+    sectionRows.push(row);
+    input.addEventListener("keydown", (event) => {   // Enter saves this row
+      if (event.key === "Enter") { event.preventDefault(); saveSections([row]); }
+    });
+    return el("tr", { className: s.student_count == null ? "dp-missing" : "" }, [
+      el("td", {}, [el("strong", { text: s.name })]),
+      el("td", {}, [input]),
+      el("td", { className: "dp-row-actions" }, [button("Save", () => saveSections([row]), true)])
+    ]);
+  }
+
+  const countOf = (row) => row.input.value.trim();
+  const changed = (row) => countOf(row) !== (row.section.student_count == null ? "" : String(row.section.student_count));
+
+  /* One request per section, one after another; stops at the first refusal. */
+  async function saveSections(rows) {
+    const todo = rows.filter(changed);
+    if (!todo.length) { msg("dpSectionsMsg", "Nothing changed."); return; }
+    const bad = todo.find((r) => !/^\d+$/.test(countOf(r)) || Number(countOf(r)) < 1 || Number(countOf(r)) > 1000);
+    if (bad) {
+      msg("dpSectionsMsg", bad.section.name + ": the number of students is 1 to 1000 (a number can't be cleared).", "error");
+      bad.input.focus();
+      return;
+    }
+    const forDept = dept;
+    $("dpSectionsSaveAll").disabled = true;
+    let saved = 0;
+    try {
+      for (const r of todo) {
+        msg("dpSectionsMsg", "Saving " + r.section.name + "…");
+        await api.request("PUT", "/api/sections/" + r.section.id, { body: { student_count: Number(countOf(r)) } });
+        saved++;
+      }
+    } catch (err) {
+      const left = todo.slice(saved).map((r) => r.section.name);
+      fail("dpSectionsMsg", { message: (saved ? saved + " saved. " : "") + "Not saved: " + left.join(", ") + ". " + err.message });
+      return;
+    } finally {
+      $("dpSectionsSaveAll").disabled = false;
+    }
+    if (forDept !== dept) return;
+    await loadSections();
+    msg("dpSectionsMsg", saved === 1 ? todo[0].section.name + " saved." : saved + " sections saved.", "ok");
+  }
+
+  $("dpSectionsSaveAll").addEventListener("click", () => saveSections(sectionRows));
 
   $("dpRoomForm").addEventListener("submit", async (event) => {
     event.preventDefault();
