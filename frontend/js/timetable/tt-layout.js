@@ -30,6 +30,7 @@
     { href: P.makeup, label: "Makeup Classes", roles: ["teacher", "hod", "coordinator"] },
     { href: P.emptyRooms, label: "Empty Rooms", roles: ["teacher", "hod", "coordinator", "admin"] },
     { href: P.department, label: "Department", roles: ["hod", "coordinator", "admin"] },
+    { href: P.deptTimetable, label: "Department Timetable", roles: ["hod", "coordinator", "admin"] },
     { href: P.admin, label: "Admin", roles: ["admin"] }
   ];
 

@@ -53,6 +53,7 @@ window.TT_CONFIG = Object.freeze({
         approvals: "swap-approvals.html",
         makeup: "makeup.html",
         department: "department.html",
+        deptTimetable: "dept-timetable.html",
         emptyRooms: "empty-rooms.html",
         admin: "admin.html"
     }),

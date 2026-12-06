@@ -16,6 +16,11 @@
                                                           sections, rooms lists
               Always "Check file" first (dry_run=true: a report, nothing saved),
               then "Save" sends the same file with dry_run=false.
+              "Replace" (timetable only, replace=true): a new version of the
+              timetable. The department's classes now loaded, and the swap
+              requests about them, are removed in the same transaction as the
+              load; the check says how many (entries_to_remove), and Save asks
+              first. One class is changed on the Department Timetable page.
      Rooms    GET /api/rooms?department_id=   the department's rooms + shared ones
               POST /api/rooms, PUT /api/rooms/{id}   own rooms (an admin: all)
      Events   GET /api/events?department_id=  the department's + university-wide
@@ -44,7 +49,7 @@
 
   const UPLOAD_HINT = {
     timetable: "The classes of the week, as your department publishes them: sections, days, times, courses, teachers " +
-      "and rooms. Classes already loaded are kept. New sections, courses, teachers and rooms are added; new rooms " +
+      "and rooms. Classes already loaded are kept (tick Replace for a new version of the timetable). New sections, courses, teachers and rooms are added; new rooms " +
       "have no capacity yet, so set it under Rooms.",
     teachers: "Columns: name (or teacher), and email (their name@numl.edu.pk). With the email, their account is linked " +
       "to their record as soon as they sign up, or now if they already have.",
@@ -59,6 +64,7 @@
 
   let dept = null;
   let checkedFile = null;   // the file that passed "Check file", for Save
+  let checkedRemoves = 0;   // with Replace: how many classes that check said would go
   let uploadRun = 0;        // bumped by every check, save and reset: a late answer to an older one is dropped
   let editing = null;       // the event being edited, or null
 
@@ -289,6 +295,8 @@
   function showKindHint() {
     const kind = $("dpKind").value;
     $("dpKindHint").textContent = UPLOAD_HINT[kind] + (kind === "timetable" ? "" : LIST_NOTE);
+    $("dpReplaceLabel").hidden = kind !== "timetable";
+    if (kind !== "timetable") $("dpReplace").checked = false;
   }
 
   /* A new file, kind or department: the last check no longer applies. */
@@ -303,6 +311,7 @@
 
   $("dpKind").addEventListener("change", () => { showKindHint(); resetUpload(); });
   $("dpFile").addEventListener("change", resetUpload);
+  $("dpReplace").addEventListener("change", resetUpload);   // the check's report depends on it
   $("dpUploadForm").addEventListener("submit", (event) => { event.preventDefault(); upload(true); });
   $("dpSave").addEventListener("click", () => upload(false));
   showKindHint();
@@ -310,7 +319,7 @@
   /* While a check or save runs, the file, kind and department can't change, so its
      answer always belongs to what is on screen (Amna's review of #141). */
   function lockUpload(on) {
-    ["dpKind", "dpFile", "dpDept"].forEach((id) => { $(id).disabled = on; });
+    ["dpKind", "dpFile", "dpDept", "dpReplace"].forEach((id) => { $(id).disabled = on; });
   }
 
   async function upload(dryRun) {
@@ -320,12 +329,19 @@
       msg("dpUploadMsg", "Choose a file first.", "error");
       return;
     }
+    const replace = kind === "timetable" && $("dpReplace").checked;
+    if (!dryRun && replace && !window.confirm("Replace " + dept.code + "'s timetable? The " + checkedRemoves +
+      " classes now in it are removed (and the swap requests about them), then the " +
+      "classes in " + file.name + " are loaded. Teachers and students see the new timetable at once.")) {
+      return;
+    }
     const form = new FormData();
     form.append("file", file, file.name);
     form.append("dry_run", dryRun ? "true" : "false");
     let path = "/api/departments/" + dept.id + "/import/" + kind;
     if (kind === "timetable") {
       form.append("department_code", dept.code);
+      if (replace) form.append("replace", "true");
       path = "/api/timetable/import";
     }
 
@@ -347,7 +363,7 @@
       } else if (err.status === 0 || err.status >= 502) {
         // No answer (timeout, network) or a gateway error: the server may have saved it
         // anyway. Saving the same file again adds nothing twice: rows are matched, and
-        // classes already there are skipped.
+        // classes already there are skipped (with Replace, it is replaced again: the same result).
         fail("dpUploadMsg", { message: "Saving " + what + " may or may not have finished: " + err.message +
           " Save again to make sure; nothing is added twice." });
       } else {
@@ -365,11 +381,20 @@
     renderReport(kind, report);
 
     if (dryRun) {
+      // A backend without Replace (FastAPI) doesn't answer "replace": saving would only add.
+      if (replace && report.replace !== true) {
+        checkedFile = null;
+        msg("dpUploadMsg", "This server can't replace a timetable, only add to it. Untick Replace, or remove the " +
+          "old classes on the Department Timetable page.", "error");
+        return;
+      }
       const savable = kind === "timetable" ? report.rows_valid > 0 : report.created + report.updated > 0;
       checkedFile = savable ? file : null;
+      checkedRemoves = replace ? report.entries_to_remove : 0;
       $("dpSave").disabled = !savable;
       msg("dpUploadMsg", savable ? "Nothing is saved yet. Read the report below, then click Save."
-        : "There is nothing new to save from this file.", savable ? "" : "error");
+        : (replace ? "No class in this file can be loaded, so nothing would be replaced." : "There is nothing new to save from this file."),
+        savable ? "" : "error");
     } else {
       checkedFile = null;
       msg("dpUploadMsg", "Saved " + what + ".", "ok");
@@ -385,6 +410,13 @@
     if (kind === "timetable") {
       lines.push(r.rows_valid + " of " + r.rows_parsed + " classes can be loaded" +
         (r.sheets_read && r.sheets_read.length ? ", from " + r.sheets_read.length + " sheet" + (r.sheets_read.length === 1 ? "" : "s") : "") + ".");
+      if (r.replace && r.dry_run) {
+        lines.push("Replace: saving first removes the " + r.entries_to_remove + " classes now in " + dept.code +
+          "'s timetable, and the swap requests about them. Classes this file doesn't have are gone after that.");
+      } else if (r.replace) {
+        lines.push("Replaced: " + r.entries_removed + " old classes removed" +
+          (r.swaps_removed ? ", with " + r.swaps_removed + " swap request" + (r.swaps_removed === 1 ? "" : "s") + " about them" : "") + ".");
+      }
       if (!r.dry_run) {
         const rooms = r.rooms_created || [];
         lines.push(r.entries_created + " classes added, " + r.entries_skipped_existing + " were already there. New: " +
