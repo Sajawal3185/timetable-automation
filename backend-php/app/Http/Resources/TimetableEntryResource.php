@@ -26,6 +26,8 @@ class TimetableEntryResource extends JsonResource
             'day_of_week' => $this->day_of_week,
             'start_time' => Fmt::time($this->start_time),
             'end_time' => Fmt::time($this->end_time),
+            // a lab split into groups: "Group A"; null for the whole section (new in PHP)
+            'group_label' => ($this->group_label ?? '') === '' ? null : $this->group_label,
         ];
     }
 }
