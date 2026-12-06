@@ -4,9 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\Course;
 use App\Models\Department;
+use App\Models\MakeupClass;
 use App\Models\Room;
 use App\Models\Section;
+use App\Models\Teacher;
 use App\Models\TimetableEntry;
+use Carbon\CarbonImmutable;
 use Tests\TestCase;
 
 /** Port of backend/tests/test_rooms_api.py: rooms, empty-room search, departments, courses. */
@@ -127,6 +130,78 @@ class RoomsApiTest extends TestCase
         $this->assertSame(['LT-1', 'R-1', 'R-2'], $free('Monday', '09:00', '10:00'));   // ends exactly when it starts
         $this->assertSame(['LT-1', 'R-1', 'R-2'], $free('Tuesday', '10:00', '11:00'));  // other day
         $this->assertSame(['LT-1'], $free('mon', '10:00', '11:00', ['min_capacity' => 100]));
+    }
+
+    public function test_a_booked_makeup_class_takes_its_room_too(): void
+    {
+        $section = Section::factory()->create(['department_id' => $this->dept->id]);
+        $teacher = Teacher::factory()->create(['department_id' => $this->dept->id]);
+        $makeup = fn (Room $room, string $status) => MakeupClass::create([
+            'course_id' => $this->c1->id, 'section_id' => $section->id, 'teacher_id' => $teacher->id, 'room_id' => $room->id,
+            'day_of_week' => 'Wednesday', 'start_time' => '14:00:00', 'end_time' => '15:00:00', 'status' => $status,
+        ]);
+        $makeup(Room::where('name', 'R-2')->sole(), 'scheduled');   // R-2 booked Wednesday 14:00-15:00
+        $makeup(Room::where('name', 'LT-1')->sole(), 'cancelled');   // a cancelled one frees it again
+        $this->asRole('student');
+
+        $names = fn (string $q) => collect($this->getJson("/api/rooms/empty?$q")->assertOk()->json('*.name'))->sort()->values()->all();
+        $this->assertSame(['LT-1', 'R-1'], $names('day=Wednesday&start=14:30&end=15:30'));
+        $this->assertSame(['LT-1', 'R-1', 'R-2'], $names('day=Wednesday&start=15:00&end=16:00'));   // after it ends
+        $this->assertSame(['LT-1', 'R-1', 'R-2'], $names('day=Thursday&start=14:00&end=15:00'));    // another day
+    }
+
+    public function test_a_dated_makeup_takes_its_room_on_that_date_only(): void   // review of #146
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-09 09:00', 'Asia/Karachi'));   // a Wednesday
+        $section = Section::factory()->create(['department_id' => $this->dept->id]);
+        $teacher = Teacher::factory()->create(['department_id' => $this->dept->id]);
+        $book = fn (string $room, ?string $date, string $start = '14:00:00', string $end = '15:00:00') => MakeupClass::create([
+            'course_id' => $this->c1->id, 'section_id' => $section->id, 'teacher_id' => $teacher->id,
+            'room_id' => Room::where('name', $room)->sole()->id, 'day_of_week' => 'Wednesday', 'class_date' => $date,
+            'start_time' => $start, 'end_time' => $end, 'status' => 'scheduled',
+        ]);
+        $book('R-2', '2026-12-16');   // next Wednesday
+        $book('LT-1', '2026-12-09');  // today
+        $this->asRole('student');
+        $names = fn (string $q) => collect($this->getJson("/api/rooms/empty?$q")->assertOk()->json('*.name'))->sort()->values()->all();
+
+        $this->assertSame(['R-1', 'R-2'], $names('day=Wednesday&start=14:00&end=15:00'));            // today: R-2's is next week
+        $this->assertSame(['LT-1', 'R-1'], $names('date=2026-12-16&start=14:00&end=15:00'));         // next week: R-2 is taken
+        $this->assertSame(['LT-1', 'R-1'], $names('day=wed&date=2026-12-16&start=14:00&end=15:00'));
+        $this->getJson('/api/rooms/empty?day=Thursday&date=2026-12-16&start=14:00&end=15:00')->assertStatus(422)
+            ->assertExactJson(['detail' => '2026-12-16 is a Wednesday, not a Thursday']);
+        $this->getJson('/api/rooms/empty?date=16-12-2026&start=14:00&end=15:00')->assertStatus(422);
+
+        // the edges: a makeup starting exactly when the search ends doesn't take the room
+        $book('R-1', null, '16:00:00', '17:00:00');
+        $this->assertContains('R-1', $names('day=Wednesday&start=15:00&end=16:00'));
+        // with the other filters too
+        $this->assertSame(['R-2'], $names('day=Wednesday&start=14:00&end=15:00&min_capacity=45'));
+    }
+
+    public function test_times_are_24_hour_clock_times(): void
+    {
+        // R-1 busy Monday 07:30-08:30 in the morning
+        TimetableEntry::factory()->create([
+            'section_id' => Section::factory()->create(['department_id' => $this->dept->id])->id,
+            'course_id' => $this->c1->id, 'room_id' => $this->small->id, 'teacher_id' => null,
+            'day_of_week' => 'Monday', 'start_time' => '07:30:00', 'end_time' => '08:30:00',
+        ]);
+        $this->asRole('student');
+        $free = fn (string $start, string $end) => in_array('R-1',
+            $this->getJson("/api/rooms/empty?day=Monday&start=$start&end=$end")->assertOk()->json('*.name'), true);
+
+        // "07:00" is 7 in the morning (a timetable sheet's "7:00" means 7 PM, the API's doesn't)
+        $this->assertFalse($free('07:00', '08:30'));
+        $this->assertFalse($free('7:00', '8:00'));
+        $this->assertTrue($free('19:00', '20:30'));
+        $this->assertTrue($free('12:00', '13:00'));     // noon
+        $this->assertTrue($free('00:30', '07:30'));     // just after midnight, up to the class
+        $this->assertFalse($free('08:00', '08:15'));
+        $this->getJson('/api/rooms/empty?day=Monday&start=10:00&end=09:00')->assertStatus(422)
+            ->assertExactJson(['detail' => 'end must be after start']);
+        $this->getJson('/api/rooms/empty?day=Monday&start=25:00&end=26:00')->assertStatus(422)
+            ->assertExactJson(['detail' => 'start and end must look like HH:MM']);
     }
 
     public function test_empty_rooms_validation(): void
