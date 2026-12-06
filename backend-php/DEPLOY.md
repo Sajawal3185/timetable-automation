@@ -63,6 +63,20 @@ In the service's **Environment** tab:
 certificate's contents. Render puts it at `/etc/secrets/ca.pem`, and
 `DB_SSL_CA` makes the connection verify Aiven's certificate.
 
+**Teacher signup (cutover order).** Teacher signup is open by default: a
+`@numl.edu.pk` email makes a teacher at once, but only a coordinator or an admin
+can link a new teacher account to its teacher record. So before teachers are told
+to sign up, each department's coordinator account must exist (made by an admin,
+`PUT /api/admin/users/{id}` `{role: "coordinator"}` after #136), or the new teachers
+wait unlinked. Until then add `SIGNUP_STAFF_DOMAINS` with an **empty** value, which
+closes teacher signup; to open it, **delete the variable** (an empty one still
+counts as set and keeps it closed).
+
+**Who does it:** the admin who deploys this to production adds the empty
+`SIGNUP_STAFF_DOMAINS` on Render **before** the deploy (the new default opens
+teacher signup the moment it goes live), and deletes it once every department's
+coordinator exists.
+
 `APP_ENV=production` and `APP_DEBUG=false` are already set in the image.
 Leave them alone: with debug on, errors show file paths to anyone.
 

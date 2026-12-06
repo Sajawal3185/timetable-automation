@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Course;
 use App\Models\Department;
+use App\Models\Teacher;
 use App\Models\User;
 use Database\Factories\UserFactory;
 use Tests\TestCase;
@@ -37,7 +38,8 @@ class SoftwareApiTest extends TestCase
         $this->course = Course::factory()->create(['department_id' => $this->dept->id]);
 
         User::factory()->role('student')->create(['identifier' => 'se-123456', 'name' => 'STUDENT']);
-        User::factory()->role('teacher')->create(['identifier' => 't-ali', 'name' => 'TEACHER', 'department_id' => $this->dept->id]);
+        $teacher = User::factory()->role('teacher')->create(['identifier' => 't-ali', 'name' => 'TEACHER', 'department_id' => $this->dept->id]);
+        Teacher::factory()->create(['name' => 'TEACHER', 'department_id' => $this->dept->id, 'user_id' => $teacher->id]);   // linked
         User::factory()->role('hod')->create(['identifier' => 'h-sara', 'name' => 'HOD', 'department_id' => $this->dept->id]);
         User::factory()->role('admin')->create(['identifier' => 'a-root', 'name' => 'ADMIN']);
     }
@@ -73,6 +75,19 @@ class SoftwareApiTest extends TestCase
         $this->as('student')->deleteJson("/api/software-resources/$sid")->assertStatus(403);
         $this->as('hod')->deleteJson("/api/software-resources/$sid")->assertStatus(204);
         $this->as('student')->getJson("/api/software-resources/$sid")->assertStatus(404);
+    }
+
+    public function test_an_unlinked_teacher_changes_nothing(): void
+    {
+        // signed up themselves (#138), no teacher record yet (review of #138)
+        $item = $this->as('admin')->postJson('/api/software-resources', self::SW)->assertCreated()->json('id');
+        $this->asRole('teacher', ['department_id' => $this->dept->id]);
+        $refused = ['detail' => 'Your account is not linked to a teacher record yet. Ask your coordinator or an admin to link it.'];
+
+        $this->postJson('/api/software-resources', self::SW)->assertForbidden()->assertExactJson($refused);
+        $this->putJson("/api/software-resources/$item", ['name' => 'x'])->assertForbidden()->assertExactJson($refused);
+        $this->deleteJson("/api/software-resources/$item")->assertForbidden()->assertExactJson($refused);
+        $this->getJson("/api/software-resources/$item")->assertOk()->assertJsonPath('name', 'Visual Studio Code');   // reading is fine
     }
 
     public function test_software_validation_and_filters(): void
