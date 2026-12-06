@@ -14,6 +14,7 @@ use App\Services\Security;
 use App\Support\Identifiers;
 use App\Support\Paging;
 use App\Support\Roles;
+use App\Support\Text;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -45,7 +46,9 @@ class AdminUserController extends Controller
 
     /**
      * Users by name. ?role=, ?department_id=, ?unlinked=true (teachers and HODs with
-     * no teacher record: the ones waiting to be linked), ?skip=&limit= (X-Total-Count).
+     * no teacher record: the ones waiting to be linked), ?search= (part of the name,
+     * login ID, email or roll number; how an admin finds whose a roll number is when
+     * signup says it is taken), ?skip=&limit= (X-Total-Count).
      * A coordinator sees only the teachers, HOD and coordinator of their own
      * department, whatever the filters say.
      */
@@ -55,8 +58,10 @@ class AdminUserController extends Controller
             'role' => ['nullable', 'string', 'in:'.implode(',', Roles::ALL)],
             'department_id' => ['nullable', 'integer'],
             'unlinked' => ['sometimes', 'in:true,false,1,0'],
+            'search' => ['nullable', 'string', 'max:100'],
         ]);
         $me = $request->user();
+        $search = Text::strip($q['search'] ?? '');
 
         $query = User::query()->with('teacher')->orderBy('name')
             ->when(Roles::of($me) !== Roles::ADMIN, fn (Builder $b) => $b
@@ -64,7 +69,18 @@ class AdminUserController extends Controller
             ->when($q['role'] ?? null, fn (Builder $b, $role) => $b->where('role', $role))
             ->when($q['department_id'] ?? null, fn (Builder $b, $id) => $b->where('department_id', $id))
             ->when(in_array($q['unlinked'] ?? null, ['true', '1'], true),
-                fn (Builder $b) => $b->whereIn('role', self::TEACHING_ROLES)->whereDoesntHave('teacher'));
+                fn (Builder $b) => $b->whereIn('role', self::TEACHING_ROLES)->whereDoesntHave('teacher'))
+            ->when($search !== '', function (Builder $b) use ($search) {
+                // Every column lowercased here, not trusted to be stored so (older rows,
+                // admin-made accounts). LOWER() folds ASCII on SQLite; MySQL's utf8mb4
+                // collation already ignores case, Urdu and accented letters included.
+                $like = Text::likeContains(mb_strtolower($search));
+                $b->where(fn (Builder $w) => $w
+                    ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(identifier) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(roll_number) LIKE ? ESCAPE '!'", [$like]));
+            });
 
         [$users, $total] = Paging::get($query, $request);
 
