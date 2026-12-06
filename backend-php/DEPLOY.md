@@ -136,6 +136,14 @@ Then import the real timetable on the website (admin → import) or with
 `POST /api/timetable/import`, `dry_run=true` first. The rooms the import creates
 have no capacity yet; set it (`PUT /api/rooms/{id}`), or makeup won't offer them.
 
+The Archive's software page reads its list from the database: `demo:seed` adds the
+60 starting tools, and a database without demo data gets them with
+`php artisan software:defaults` (once; it only adds tools whose name is missing,
+so it never undoes an admin's edits). After that, admins keep the list.
+**Don't run either command on production once admins have started removing
+tools:** each brings back every starting tool whose name is missing, including
+the ones an admin deleted on purpose. (`demo:seed` is for staging and demos only.)
+
 At cutover every existing room is **shared** (no department), so no HOD or
 coordinator can edit one (403, "ask an admin") until an admin gives each room
 its department (`PUT /api/rooms/{id}` `{department_id}`, or the Rooms tab on My
