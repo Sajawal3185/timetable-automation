@@ -58,9 +58,13 @@
 
   /* ---- 2. Small helpers ---- */
   function currentPage() {
-    // "/site/Dashboard.html?x=1" -> "dashboard.html"; bare "/" -> "index.html"
-    const file = window.location.pathname.split("/").pop().toLowerCase();
-    return file || "index.html";
+    // "/site/Dashboard.html?x=1" -> "dashboard.html"; bare "/" -> "index.html".
+    // Netlify's Pretty URLs rewrite links to "/html/signup" and serve signup.html
+    // there, so a name with no extension gets its ".html" back. Without this, a
+    // public page such as signup looked private and sent everyone to the login.
+    const file = window.location.pathname.replace(/\/+$/, "").split("/").pop().toLowerCase();
+    if (!file) return "index.html";
+    return file.includes(".") ? file : file + ".html";
   }
 
   function readJSON(key, fallback) {
