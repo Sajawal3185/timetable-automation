@@ -202,6 +202,23 @@ class TimetableImportTest extends TestCase
         $this->assertSame(3, TimetableEntry::count());
     }
 
+    public function test_parallel_groups_are_saved_as_one_class_each_with_their_label(): void
+    {
+        $rows = [
+            $this->row(courseCode: '', courseTitle: 'UXD Lab', teacher: 'Ms. Sana Ashraf', room: 'IT Lab II - Ibn e Rushd', groupLabel: 'Group A'),
+            $this->row(courseCode: '', courseTitle: 'MAD Lab', teacher: 'Ms. Anam Asghar', room: 'AI Lab 2 - Ibn e Rushd', groupLabel: 'Group B'),
+        ];
+
+        $first = TimetableLoader::load($rows, 'SE');
+        $this->assertSame(2, $first->entriesCreated);
+        $saved = TimetableEntry::with(['course', 'teacher', 'room'])->orderBy('id')->get()->slice(-2)->values();
+        $this->assertSame([['UXD Lab', 'Ms. Sana Ashraf', 'IT Lab II - Ibn e Rushd', 'Group A'], ['MAD Lab', 'Ms. Anam Asghar', 'AI Lab 2 - Ibn e Rushd', 'Group B']],
+            $saved->map(fn ($e) => [$e->course->title, $e->teacher->name, $e->room->name, $e->group_label])->all());
+
+        $again = TimetableLoader::load($rows, 'SE');
+        $this->assertSame([0, 2], [$again->entriesCreated, $again->entriesSkippedExisting]);
+    }
+
     public function test_load_rows_reuses_existing_course_and_room(): void
     {
         $summary = TimetableLoader::load([

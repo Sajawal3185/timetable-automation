@@ -98,6 +98,7 @@ final class TimetableLoader
             $entry = [
                 'section_id' => $sections[$sectionKey]->id, 'course_id' => $courses[$courseKey]->id,
                 'day_of_week' => $row->day, 'start_time' => $row->startTime, 'end_time' => $row->endTime,
+                'group_label' => $row->groupLabel,   // part of the table's unique key
             ];
             if (TimetableEntry::where($entry)->exists()) {
                 $summary->entriesSkippedExisting++;
