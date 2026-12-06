@@ -49,15 +49,15 @@ console.log("1. The coordinator's department page");
   await until(() => rows(d, "dpStaffTable").length >= 4);
   check(/My Department: Software Engineering \(SE\)/.test(text(d, "dpTitle")), "title: " + text(d, "dpTitle"));
   const tabs = [...d.querySelectorAll(".dp-tab")].filter((t) => !t.hidden).map((t) => t.textContent);
-  check(tabs.join() === "Staff,Uploads,Rooms,Events" && !$(d, "dpStaff").hidden, "four tabs, Staff open: " + tabs.join());
+  check(tabs.join() === "Staff,Uploads,Rooms,Sections,Events" && !$(d, "dpStaff").hidden, "five tabs, Staff open: " + tabs.join());
   // Tabs: selected state, panel links, one tab stop, arrow keys
   const tabEls = [...d.querySelectorAll(".dp-tab")];
   check(tabEls.every((t) => $(d, t.getAttribute("aria-controls")).getAttribute("aria-labelledby") === t.id) &&
-    tabEls.map((t) => t.getAttribute("aria-selected") + t.tabIndex).join() === "true0,false-1,false-1,false-1",
+    tabEls.map((t) => t.getAttribute("aria-selected") + t.tabIndex).join() === "true0,false-1,false-1,false-1,false-1",
     "tabs: aria-controls, aria-labelledby, aria-selected, one tab stop");
   tabEls[0].focus();
   tabEls[0].dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-  check(d.activeElement === tabEls[3] && !$(d, "dpEvents").hidden, "Left from the first tab wraps to Events");
+  check(d.activeElement === tabEls[4] && !$(d, "dpEvents").hidden, "Left from the first tab wraps to Events");
   tabEls[3].dispatchEvent(new w.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
   check(d.activeElement === tabEls[0] && !$(d, "dpStaff").hidden, "Home goes back to Staff");
   const labels = [...d.querySelectorAll("nav a")].map((a) => a.textContent);

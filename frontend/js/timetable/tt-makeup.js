@@ -163,7 +163,10 @@
       TT.showMsg(msg, slots.length + " free slot" + (slots.length === 1 ? "" : "s") + " found.", "ok");
       renderSlots(slots, { sectionId, courseId });
     } catch (err) {
-      TT.showError(msg, err);
+      // 422 here is about the data (no student count, no room that fits), not the form:
+      // show the server's sentence as it is.
+      if (err.status === 422 && typeof err.detail === "string") TT.showMsg(msg, err.detail, "error");
+      else TT.showError(msg, err);
     } finally {
       findBtn.disabled = false;
     }

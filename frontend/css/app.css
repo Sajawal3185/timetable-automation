@@ -1968,6 +1968,9 @@ body.tt-page {
 .dept-page .dp-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .dept-page .dp-check { display: flex; align-items: center; gap: 8px; font-weight: normal; }
 .dept-page .dp-check input { width: auto; }
+.dept-page .dp-missing td:first-child strong { color: #b45309; }
+.dept-page #dpSectionsTable input { width: 110px; }
+.dept-page #dpSectionsTable { min-width: 0; }
 
 .dept-page .dp-table-wrap { overflow-x: auto; margin: 0 0 16px; border: 1px solid var(--tt-line); border-radius: 12px; }
 .dept-page .dp-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }

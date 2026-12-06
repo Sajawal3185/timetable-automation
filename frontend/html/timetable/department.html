@@ -37,6 +37,7 @@
       <button type="button" role="tab" class="dp-tab" data-panel="dpStaff" id="dpTabStaff" aria-controls="dpStaff" aria-selected="false" tabindex="-1">Staff</button>
       <button type="button" role="tab" class="dp-tab" data-panel="dpUploads" id="dpTabUploads" aria-controls="dpUploads" aria-selected="false" tabindex="-1">Uploads</button>
       <button type="button" role="tab" class="dp-tab" data-panel="dpRooms" id="dpTabRooms" aria-controls="dpRooms" aria-selected="false" tabindex="-1">Rooms</button>
+      <button type="button" role="tab" class="dp-tab" data-panel="dpSections" id="dpTabSections" aria-controls="dpSections" aria-selected="false" tabindex="-1">Sections</button>
       <button type="button" role="tab" class="dp-tab" data-panel="dpEvents" id="dpTabEvents" aria-controls="dpEvents" aria-selected="false" tabindex="-1">Events</button>
     </div>
 
@@ -101,6 +102,19 @@
       <p class="form-msg" id="dpRoomsMsg" role="status"></p>
       <div class="dp-table-wrap"><table class="dp-table" id="dpRoomsTable"></table></div>
       <p class="empty" id="dpRoomsEmpty" hidden>No rooms yet. Add one above, or upload a rooms list.</p>
+    </section>
+
+    <!-- Sections: how many students each has (makeup classes pick rooms by it) -->
+    <section class="dp-panel" id="dpSections" role="tabpanel" aria-labelledby="dpTabSections" tabindex="0" hidden>
+      <div class="view-heading"><h2>Sections</h2></div>
+      <p class="dp-hint">How many students each section has. Makeup classes only offer rooms with enough seats, so a
+        section without a number can't book one. A timetable upload doesn't say it: type it here, or upload a
+        sections list (Uploads) with a students column.</p>
+      <p class="warn" id="dpSectionsWarn" hidden></p>
+      <div class="dp-actions"><button type="button" class="btn solid" id="dpSectionsSaveAll">Save all changes</button></div>
+      <p class="form-msg" id="dpSectionsMsg" role="status"></p>
+      <div class="dp-table-wrap"><table class="dp-table" id="dpSectionsTable"></table></div>
+      <p class="empty" id="dpSectionsEmpty" hidden>No sections yet. Upload the department's timetable or a sections list.</p>
     </section>
 
     <!-- Events -->
