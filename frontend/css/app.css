@@ -2009,3 +2009,33 @@ body.tt-page {
 .rooms-page .er-table thead th { font-size: 13px; color: var(--navy); background: var(--tt-tint); }
 .rooms-page .er-table tbody tr:last-child td { border-bottom: 0; }
 .rooms-page .er-table strong { color: var(--navy); }
+
+/* ===== Software page: the admins' add / edit form (tools-resources.html) ===== */
+.res-page .res-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.res-page .res-admin + .filter-box { margin-top: 0; }   /* both boxes float over the header otherwise */
+.res-page .res-admin summary { font-size: 20px; font-weight: 700; color: var(--navy); cursor: pointer; }
+.res-page .res-admin details[open] summary { margin-bottom: 14px; }
+.res-page .res-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--navy); }
+.res-page .res-form input,
+.res-page .res-form textarea {
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  border: 1px solid #d6e0f3;
+  border-radius: 10px;
+  background: #f5f8fe;
+}
+.res-page .res-form input:focus,
+.res-page .res-form textarea:focus { outline: none; border-color: var(--blue); background: white; }
+.res-page .res-form .res-wide { grid-column: 1 / -1; }
+.res-page .res-form fieldset { display: flex; flex-wrap: wrap; gap: 16px; margin: 0; padding: 8px 12px; border: 1px solid #d6e0f3; border-radius: 10px; }
+.res-page .res-form legend { padding: 0 6px; font-size: 14px; font-weight: 600; color: var(--navy); }
+.res-page .res-form .res-check { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; }
+.res-page .res-form-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.res-page .button.secondary { color: var(--blue); background: white; border: 2px solid var(--blue); }
+.res-page .button.secondary:hover { background: #eaf2ff; }
+.res-page button.button { font-family: inherit; font-size: 14px; cursor: pointer; }
+.res-page .res-card-admin { display: flex; gap: 8px; margin-top: 4px; }
+.res-page .res-card-admin .button { padding: 6px 12px; font-size: 13px; }
+@media (max-width: 700px) { .res-page .res-form { grid-template-columns: 1fr; } }
