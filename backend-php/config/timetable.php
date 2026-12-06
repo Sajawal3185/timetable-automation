@@ -61,8 +61,25 @@ return [
         // Student-only domains: an address here that fits no pattern is refused (400),
         // never made a teacher.
         'student_domains' => ['numls.edu.pk', 'numlit.edu.pk'],
-        // name@numl.edu.pk: a teacher (only an admin makes anyone HOD or admin).
-        'staff_domains' => ['numl.edu.pk'],
+        // Domains whose emails sign up as a teacher. Empty since 30 Nov: signup is
+        // for students only (the Archive). Staff accounts are made by an admin
+        // (POST /api/auth/users). SIGNUP_STAFF_DOMAINS=numl.edu.pk on Render would
+        // reopen teacher self-signup without a code change. The default here is
+        // empty, so an absent SIGNUP_STAFF_DOMAINS and an empty one do the same
+        // thing: no staff domains, teacher signup off.
+        'staff_domains' => array_values(array_filter(array_map('trim',
+            explode(',', strtolower((string) env('SIGNUP_STAFF_DOMAINS', '')))))),
+
+        // signup, verify-email, resend-code, forgot-password and reset-password
+        // share this many requests a minute per client address (throttle:email-codes).
+        // Campus Wi-Fi puts many students behind one address, and one signup is
+        // 3 or 4 requests (signup, verify, often a resend), so 120 lets about 30
+        // students a minute through. Per email there are tighter limits anyway
+        // (one code a minute, 5 wrong tries an hour).
+        // Anything but a whole number above 0 falls back to 120 (review of #128):
+        // set but empty, 0 or junk would be (int) 0, a limit that refuses every
+        // signup, and a negative number would have become a limit of 1 a minute.
+        'per_address_per_minute' => (fn (int $n) => $n > 0 ? $n : 120)((int) env('SIGNUP_PER_ADDRESS_PER_MINUTE')),
     ],
 
     // --- File uploads (exam papers, lecture materials) ----------------------
