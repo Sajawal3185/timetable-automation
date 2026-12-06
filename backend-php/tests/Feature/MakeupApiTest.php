@@ -58,6 +58,7 @@ class MakeupApiTest extends TestCase
 
     public function test_makeup_solver_room_fallback_and_booking(): void
     {
+        $this->fullDay();
         // R-Pref is busy Monday 08:00-09:00 for another section, so R-Fallback (60 seats) is chosen then.
         $other = Section::factory()->create(['department_id' => $this->dept->id, 'student_count' => 40]);
         TimetableEntry::factory()->create(['section_id' => $other->id, 'course_id' => $this->cLec->id, 'teacher_id' => $this->t2->id,
@@ -117,6 +118,7 @@ class MakeupApiTest extends TestCase
 
     public function test_long_gap_is_a_warning_not_a_refusal(): void
     {
+        $this->fullDay();
         TimetableEntry::factory()->create(['section_id' => $this->sec->id, 'day_of_week' => 'Wednesday', 'start_time' => '08:00:00', 'end_time' => '09:00:00']);
         $this->asUser($this->uTeacher);
 
@@ -280,6 +282,23 @@ class MakeupApiTest extends TestCase
     }
 
     // ------------------------------------------------------------ helpers
+
+    /**
+     * Makeups follow the shift's periods, read from the department's classes
+     * (MakeupShiftHoursTest). This gives the department a day with periods on
+     * the hour from 08:00 to 15:00, ending 16:30: on Friday, in another section,
+     * with no room, so it takes nothing the tests look at.
+     */
+    private function fullDay(): void
+    {
+        $peer = Section::factory()->create(['name' => 'BSSE-5Z', 'department_id' => $this->dept->id, 'student_count' => 30]);
+        $teacher = Teacher::factory()->create(['department_id' => $this->dept->id]);
+        foreach (range(8, 15) as $hour) {
+            TimetableEntry::factory()->create(['section_id' => $peer->id, 'course_id' => $this->cLec->id, 'teacher_id' => $teacher->id,
+                'room_id' => null, 'day_of_week' => 'Friday', 'start_time' => sprintf('%02d:00:00', $hour),
+                'end_time' => $hour === 15 ? '16:30:00' : sprintf('%02d:00:00', $hour + 1)]);
+        }
+    }
 
     private function findSlots(array $changes = []): TestResponse
     {
