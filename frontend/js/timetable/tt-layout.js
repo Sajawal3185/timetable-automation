@@ -78,7 +78,9 @@
 
   /* ---- Nav --------------------------------------------------------------- */
   function currentFile() {
-    return window.location.pathname.split("/").pop().toLowerCase();
+    // Netlify's Pretty URLs serve timetable.html at ".../timetable": add the ".html" back.
+    const file = window.location.pathname.replace(/\/+$/, "").split("/").pop().toLowerCase();
+    return !file || file.includes(".") ? file : file + ".html";
   }
 
   function renderNav(me) {
