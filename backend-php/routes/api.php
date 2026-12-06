@@ -149,6 +149,7 @@ Route::controller(RoomController::class)->group(function () {
     Route::get('/departments', 'departments')->middleware('jwt');
     Route::get('/courses', 'courses')->middleware('jwt');
     Route::get('/sections', 'sections')->middleware('jwt');   // new in PHP
+    Route::put('/sections/{sectionId}', 'updateSection')->whereNumber('sectionId')->middleware('role:'.Roles::list(Roles::ADMINS));   // new in PHP
     Route::get('/teachers', 'teachers')->middleware('jwt');   // new in PHP
 });
 

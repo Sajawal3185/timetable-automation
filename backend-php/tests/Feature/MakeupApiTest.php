@@ -102,7 +102,7 @@ class MakeupApiTest extends TestCase
         $this->findSlots(['duration_minutes' => 10])->assertStatus(422);
         $this->findSlots(['course_id' => 999])->assertStatus(422)->assertExactJson(['detail' => 'Course not found']);
         $this->sec->update(['student_count' => null]);
-        $this->assertStringContainsString('student_count is unknown', $this->findSlots()->assertStatus(422)->json('detail'));
+        $this->assertStringContainsString('has no student count yet', $this->findSlots()->assertStatus(422)->json('detail'));
     }
 
     public function test_find_slots_never_offers_a_lab_for_a_lecture_course(): void
@@ -246,7 +246,7 @@ class MakeupApiTest extends TestCase
             'start_time' => '11:00:00', 'end_time' => '12:00:00', 'reason' => 'Missed Monday', 'status' => 'scheduled',
         ]]);   // the cancelled one isn't listed
         $this->assertCount(1, $this->getJson("/api/makeup?teacher_id={$this->t1->id}")->json());
-        $this->assertSame([], $this->getJson("/api/makeup?section_id=999")->json());
+        $this->assertSame([], $this->getJson('/api/makeup?section_id=999')->json());
         $this->assertSame('Missed Monday', MakeupClass::find($id)->reason);
     }
 

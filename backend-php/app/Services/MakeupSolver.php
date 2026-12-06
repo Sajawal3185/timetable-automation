@@ -9,6 +9,7 @@ use App\Models\Section;
 use App\Models\Teacher;
 use App\Models\TimetableEntry;
 use App\Support\Fmt;
+use Illuminate\Support\Collection;
 use InvalidArgumentException;
 
 /**
@@ -61,6 +62,24 @@ class MakeupSolver
         return $slots;
     }
 
+    /** Why no room fits the section at all (find() found none before looking at times). */
+    private static function noRoomReason(Collection $usable, Section $section, Course $course): string
+    {
+        $kind = $course->is_lab ? 'lab' : 'lecture';
+        $ofKind = $usable->filter(fn (Room $r) => (strtolower($r->room_type ?: 'lecture') === 'lab') === (bool) $course->is_lab);
+        if ($ofKind->isEmpty()) {
+            return "{$course->code} needs a $kind room, and there is none that {$section->name}'s department can use. "
+                .'Add one on the Department page (Rooms).';
+        }
+        if ($ofKind->every(fn (Room $r) => $r->capacity === null)) {
+            return "None of the {$ofKind->count()} {$kind} rooms {$section->name}'s department can use has a capacity yet. "
+                .'Set their seats on the Department page (Rooms).';
+        }
+
+        return "No $kind room that {$section->name}'s department can use has {$section->student_count} seats or more "
+            ."(the section's student count). Check the student count, or add a bigger room.";
+    }
+
     /**
      * MakeupSlotSuggestionOut rows (schemas/makeup.py).
      *
@@ -76,15 +95,19 @@ class MakeupSolver
         Teacher::find($teacherId) ?? throw new InvalidArgumentException('Teacher not found');
         $course = Course::find($courseId) ?? throw new InvalidArgumentException('Course not found');
         if ($section->student_count === null) {
-            throw new InvalidArgumentException('Section student_count is unknown (None); set student_count before running the solver');
+            // A section made by a timetable upload has no size: the file doesn't say it.
+            throw new InvalidArgumentException("{$section->name} has no student count yet, so no room can be checked for size. "
+                .'Set it on the Department page (Sections), or upload a sections list with a students column.');
         }
 
         // Rooms that fit: the section's department's or shared, known capacity, enough
         // seats, lab for a lab course and only then.
-        $rooms = Room::usableBy($section->department_id)->orderBy('capacity')->orderBy('name')->get()->filter(fn (Room $r) => SchedulerRules::roomSuitability(
+        $usable = Room::usableBy($section->department_id)->orderBy('capacity')->orderBy('name')->get();
+        $rooms = $usable->filter(fn (Room $r) => SchedulerRules::roomSuitability(
             $section->student_count, $r->capacity, $course->is_lab, $r->room_type) === [])->values();
         if ($rooms->isEmpty()) {
-            return [];
+            // Without a reason the page would say "0 free slots", which reads as "the week is full".
+            throw new InvalidArgumentException(self::noRoomReason($usable, $section, $course));
         }
 
         $existing = $this->activeSlots($term);

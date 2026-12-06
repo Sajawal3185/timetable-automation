@@ -79,7 +79,7 @@ final class SchedulerRules
 
         if ($studentCount === null || $roomCapacity === null) {
             $violations[] = self::violation('unknown_capacity',
-                'Cannot verify seating fit because section student_count or room capacity is unknown (None)');
+                "Can't check the seats: the section's student count or the room's capacity isn't set");
         } elseif ($roomCapacity < $studentCount) {
             $violations[] = self::violation('room_capacity', "Room capacity ($roomCapacity) is smaller than section size ($studentCount)");
         }

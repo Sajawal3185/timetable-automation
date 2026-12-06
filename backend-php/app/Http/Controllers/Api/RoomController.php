@@ -14,6 +14,7 @@ use App\Models\Room;
 use App\Models\Section;
 use App\Models\Teacher;
 use App\Models\User;
+use App\Rules\NotBlankInteger;
 use App\Support\DayTime;
 use App\Support\Roles;
 use Carbon\CarbonImmutable;
@@ -212,6 +213,23 @@ class RoomController extends Controller
             ->get(['id', 'name', 'department_id', 'student_count']);
 
         return response()->json($rows);
+    }
+
+    /**
+     * A section's student count (new in PHP): makeup classes pick rooms by it, and a
+     * section made by a timetable upload has none. The department's HOD or
+     * coordinator, or an admin. The sections list upload sets it for many at once.
+     */
+    public function updateSection(Request $request, int $sectionId): JsonResponse
+    {
+        $data = $request->validate(['student_count' => ['required', new NotBlankInteger, 'integer', 'min:1', 'max:1000']]);
+        $section = Section::find($sectionId) ?? abort(404, 'Section not found');
+        if (! Roles::managesDepartment($request->user(), $section->department_id)) {
+            abort(403, "You can only change your own department's sections");
+        }
+        $section->update(['student_count' => (int) $data['student_count']]);
+
+        return response()->json($section->only(['id', 'name', 'department_id', 'student_count']));
     }
 
     /**
