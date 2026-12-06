@@ -29,8 +29,8 @@ use App\Services\DepartmentImport;
 use App\Support\Roles;
 use Illuminate\Support\Facades\Route;
 
-// --- GPA / CGPA (routers/gpa.py): any logged-in user, own records only ---------
-Route::middleware(['jwt'])->prefix('gpa')->group(function () {
+// --- GPA / CGPA (routers/gpa.py): the Archive's (students, admins), own records only
+Route::middleware('role:'.Roles::list(Roles::ARCHIVE))->prefix('gpa')->group(function () {
     Route::get('grade-scale', [GpaController::class, 'gradeScale']);
     Route::post('calculate', [GpaController::class, 'calculate']);
     Route::get('records', [GpaController::class, 'records']);
@@ -90,9 +90,10 @@ Route::prefix('auth')->controller(SignupController::class)->group(function () {
 });
 
 // --- exam papers (routers/exams.py) -------------------------------------------
-Route::prefix('exam-papers')->controller(ExamPaperController::class)->middleware('jwt')->group(function () {
+// The Archive's: students and admins only (decided 3 Dec; staff have none).
+Route::prefix('exam-papers')->controller(ExamPaperController::class)->middleware('role:'.Roles::list(Roles::ARCHIVE))->group(function () {
     Route::get('/', 'index');
-    // Anyone logged in; a student's upload waits for review (UploadReview). New in PHP.
+    // A student's upload waits for an admin's review (UploadReview). New in PHP.
     Route::post('/', 'store')->middleware('throttle:uploads');
     Route::get('/{paperId}', 'show')->whereNumber('paperId');
     Route::get('/{paperId}/download', 'download')->whereNumber('paperId');
@@ -106,9 +107,10 @@ Route::prefix('exam-papers')->controller(ExamPaperController::class)->middleware
 Route::get('/health', HealthController::class);
 
 // --- lecture materials (routers/materials.py) --------------------------------
-Route::prefix('lecture-materials')->controller(LectureMaterialController::class)->middleware('jwt')->group(function () {
+// The Archive's: students and admins only (decided 3 Dec; teachers don't upload here).
+Route::prefix('lecture-materials')->controller(LectureMaterialController::class)->middleware('role:'.Roles::list(Roles::ARCHIVE))->group(function () {
     Route::get('/', 'index');
-    // Anyone logged in; a student's upload waits for review (UploadReview). New in PHP.
+    // A student's upload waits for an admin's review (UploadReview). New in PHP.
     Route::post('/', 'store')->middleware('throttle:uploads');
     Route::get('/by-course/{courseId}', 'byCourse')->whereNumber('courseId');   // before /{materialId}
     Route::get('/{materialId}', 'show')->whereNumber('materialId');
@@ -148,12 +150,13 @@ Route::controller(RoomController::class)->group(function () {
 });
 
 // --- software resources (routers/software.py) --------------------------------
+// The Archive's: students read, admins keep the list (decided 3 Dec).
 Route::prefix('software-resources')->controller(SoftwareResourceController::class)->group(function () {
-    Route::get('/', 'index')->middleware('jwt');
-    Route::get('/{itemId}', 'show')->whereNumber('itemId')->middleware('jwt');
-    Route::post('/', 'store')->middleware('role:'.Roles::list(Roles::STAFF));
-    Route::put('/{itemId}', 'update')->whereNumber('itemId')->middleware('role:'.Roles::list(Roles::STAFF));
-    Route::delete('/{itemId}', 'destroy')->whereNumber('itemId')->middleware('role:'.Roles::list(Roles::STAFF));
+    Route::get('/', 'index')->middleware('role:'.Roles::list(Roles::ARCHIVE));
+    Route::get('/{itemId}', 'show')->whereNumber('itemId')->middleware('role:'.Roles::list(Roles::ARCHIVE));
+    Route::post('/', 'store')->middleware('role:'.Roles::ADMIN);
+    Route::put('/{itemId}', 'update')->whereNumber('itemId')->middleware('role:'.Roles::ADMIN);
+    Route::delete('/{itemId}', 'destroy')->whereNumber('itemId')->middleware('role:'.Roles::ADMIN);
 });
 
 // --- swaps (routers/swaps.py) ------------------------------------------------

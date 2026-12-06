@@ -239,7 +239,7 @@ class MakeupApiTest extends TestCase
         MakeupClass::create(['course_id' => $this->cLec->id, 'section_id' => $this->sec->id, 'teacher_id' => $this->t1->id,
             'room_id' => $this->rPref->id, 'day_of_week' => 'Friday', 'start_time' => '09:00:00', 'end_time' => '10:00:00', 'status' => 'cancelled']);
 
-        $this->asRole('student');
+        $this->asRole('teacher');   // every section: a student sees only their own (OwnSectionTest)
         $this->getJson('/api/makeup')->assertOk()->assertExactJson([[
             'id' => $id, 'course_id' => $this->cLec->id, 'section_id' => $this->sec->id, 'teacher_id' => $this->t1->id,
             'room_id' => $this->rPref->id, 'class_date' => '2026-12-01', 'day_of_week' => 'Tuesday',

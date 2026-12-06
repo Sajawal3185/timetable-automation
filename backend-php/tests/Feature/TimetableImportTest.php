@@ -117,7 +117,7 @@ class TimetableImportTest extends TestCase
         $this->asRole('admin');
         $this->upload(['department_code' => 'SE', 'dry_run' => 'false'], 'se.xlsx', Workbooks::apiFlat())->assertOk();
 
-        $this->asRole('student');
+        $this->asRole('teacher');   // every section: a student sees only their own (OwnSectionTest)
         $this->assertCount(2, $this->getJson('/api/timetable')->json());
         $this->assertCount(2, $this->getJson('/api/timetable?day=mon')->json());
         $this->assertCount(2, $this->getJson("/api/timetable?department_id={$this->dept->id}")->json());

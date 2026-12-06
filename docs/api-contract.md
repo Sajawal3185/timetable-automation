@@ -85,7 +85,7 @@ Swap object: `{id, requester_teacher_id, entry_id, target_entry_id, status (pend
 | --- | --- | --- | --- |
 | POST | `/api/makeup/find-slots` | teacher, hod, coordinator, admin | body `{section_id, teacher_id, course_id, duration_minutes? (30-240, default 60), preferred_room_id?, days?, term?}`. Returns `[{day_of_week, start_time, end_time, recommended_room, fallback_rooms, soft_warnings}]`; room object `{room_id, room_name, capacity, room_type, building, is_preferred}`. `403` not allowed to act for this teacher (see below), `422` bad day or unknown section/teacher/course |
 | POST | `/api/makeup` | teacher, hod, coordinator, admin | body `{course_id, section_id, teacher_id, room_id, day_of_week, start_time, end_time, class_date?, reason?, term?}`. `201` returns the makeup. `403` not allowed to book for this teacher, `404` something not found, `409` room too small or capacity unknown, wrong room type (a lab course needs a lab room, a lecture course cannot use a lab), a room of another department (a section uses its own department's rooms and the shared ones), a clash, or the room was booked by someone else a moment ago, `422` end before start, bad day, or a `class_date` that isn't on `day_of_week` |
-| GET | `/api/makeup` | any user | query: `section_id`, `teacher_id`. Only `scheduled` ones |
+| GET | `/api/makeup` | any user | query: `section_id`, `teacher_id`. Only `scheduled` ones. A student gets their own section's only: no `section_id` means theirs, another section is `403` "Students can only see their own section's classes", and a student with no section gets `[]` |
 
 Who may act for which teacher: a teacher only for their own `Teacher` record, a HOD or coordinator for any teacher in their own department, an admin for anyone.
 
@@ -143,7 +143,7 @@ A row adds what is missing and updates what is there; an **empty cell never clea
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/timetable` | any user | query: `section_id`, `teacher_id`, `room_id`, `course_id`, `department_id`, `day`, `skip`, `limit` |
+| GET | `/api/timetable` | any user | query: `section_id`, `teacher_id`, `room_id`, `course_id`, `department_id`, `day`, `skip`, `limit`. A student gets their own section's classes only (the other filters apply inside it): another section is `403`, no section gives `[]` |
 | POST | `/api/timetable/import` | hod, coordinator (own department), admin | multipart form: `department_code` (SE/AI/CS/IT; `403` "You can only upload your own department's timetable"), `dry_run` (missing or blank means `true`), `429` as for the department lists, `file` (.xlsx/.csv, max 10 MB; the PHP backend also takes .xls and .pdf) |
 
 Entry object: `{id, section_id, course_id, teacher_id, room_id, day_of_week, start_time, end_time}`.
@@ -169,26 +169,28 @@ PDF (PHP backend): each page is one sheet. It must be a PDF saved from Excel or 
 
 ## 8. Exam repository (`exams.py`)
 
+*(PHP, decided 3 Dec)* Sections 8 to 11 are **the Archive's: students and admins only**. A teacher, HOD or coordinator gets `403 "You do not have permission for this action"` on every endpoint in them; their accounts are for the Timetable.
+
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| POST | `/api/exam-papers` | any user *(PHP: students too, see below)* | multipart: `course_id`, `title`, `term`, `exam_type` (`quiz/midterm/final/sessional/other`), `year?`, `instructor_name?` (see the rule below), `file` (pdf/png/jpg/doc/docx, max 20 MB) |
-| GET | `/api/exam-papers` | any user | query: `course_id`, `term`, `exam_type`, `year`, `q`, `skip`, `limit`; *(PHP)* `mine=true`, `status` (see below). Approved papers only by default |
-| GET | `/api/exam-papers/{id}` | any user | |
-| GET | `/api/exam-papers/{id}/download` | any user | returns the file as an attachment |
+| POST | `/api/exam-papers` | student, admin | multipart: `course_id`, `title`, `term`, `exam_type` (`quiz/midterm/final/sessional/other`), `year?`, `instructor_name?` (see the rule below), `file` (pdf/png/jpg/doc/docx, max 20 MB) |
+| GET | `/api/exam-papers` | student, admin | query: `course_id`, `term`, `exam_type`, `year`, `q`, `skip`, `limit`; *(PHP)* `mine=true`, `status` (see below). Approved papers only by default |
+| GET | `/api/exam-papers/{id}` | student, admin | |
+| GET | `/api/exam-papers/{id}/download` | student, admin | returns the file as an attachment |
 | DELETE | `/api/exam-papers/{id}` | uploader, admin *(PHP: no HOD since 1 Dec)* | 204. *(PHP)* A pending or rejected paper is a `404` for anyone who can't see it (section 8) |
 | POST | `/api/exam-papers/{id}/approve` | admin *(PHP)* | optional body `{instructor_name?}` (max 100) to correct the name a student typed. Makes a pending or rejected paper public. `404` first, then `422`; `403` not an admin, `409` already approved |
 | POST | `/api/exam-papers/{id}/reject` | admin *(PHP)* | body `{note?}` (max 300). `409` not pending: an approved paper can't be un-published with a reason, only deleted (on purpose: once public, people may have it already) |
 
 Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, original_filename, file_size, uploaded_by, created_at}`; *(PHP)* plus `status` (`pending/approved/rejected`), `review_note`, `reviewed_at`.
 
-**`instructor_name` rule** (exam papers and lecture materials): a teacher's upload is always filed under the teacher's own name, so a teacher cannot put files under a colleague's name. An HOD or admin may name another instructor; a blank or missing name falls back to the uploader's name. *(PHP)* A student is never the instructor: the name they give is used, or none (lecture materials then answer `422`, because lectures are listed by instructor).
+**`instructor_name` rule** (exam papers and lecture materials): an admin may name any instructor; a blank or missing name falls back to the admin's own name. *(PHP)* A student is never the instructor: the name they give is used, or none (lecture materials then answer `422`, because lectures are listed by instructor). An admin can correct a student's name when approving. (Before 3 Dec teachers uploaded too, always under their own name; `InstructorName` still has that rule for any other caller.)
 
 **Student uploads and review** *(PHP backend only; exam papers and lecture materials)*:
-- Anyone logged in may upload. A **student's** upload, and a teacher's whose account is not linked to a teacher record yet, starts as `status: "pending"`. Other staff uploads are `approved` at once. Rows from before this feature are `approved`.
+- Students and admins upload (teachers don't upload here, decided 3 Dec). A **student's** upload starts as `status: "pending"`; an admin's is `approved` at once. Rows from before this feature are `approved`. Upload limit per account: 30 an hour for a student, 200 for an admin.
 - **One reviewer decides:** an admin. (HODs reviewed their department's uploads until 1 Dec; the Archive is now run by the admins, and HOD is a Timetable role.) `approve` makes it public; `reject` keeps it hidden with an optional `note`. The uploader gets a notification (`upload_approved` / `upload_rejected`, the note included). The reviewers get `upload_pending` when something is waiting (if that fails, the upload still succeeds and the error is logged). Two reviewers deciding at once: the second gets `409`.
 - **Who sees what:** lists and `by-course` show approved rows only. `?mine=true` lists your own uploads in every status (add `status=` to narrow it). `?status=pending` (or `rejected`) is the review queue, for admins; anyone else gets `403`. A pending or rejected item is a `404` for anyone except its uploader and its reviewers.
-- **Upload limit:** 30 uploads an hour for whoever is reviewed (students, unlinked teachers), 200 for other staff (`429` with `Retry-After`).
-- **File types for reviewed uploaders:** `.pdf .png .jpg .jpeg .docx` for papers, plus `.pptx` for lectures. Old `.doc` / `.ppt` (can carry macros), `.zip` and `.txt` are staff-only, since a reviewer has to download every file.
+- **Uploads made before 3 Dec by teachers and HODs** stay public: they list and download like any other row, `uploaded_by` says who uploaded each one, and an admin can delete one on request. Their uploaders can no longer open the Archive, and their old `upload_*` notifications are removed (migration `2026_12_03_000003`).
+- **File types for reviewed uploaders:** `.pdf .png .jpg .jpeg .docx` for papers, plus `.pptx` for lectures. Old `.doc` / `.ppt` (can carry macros), `.zip` and `.txt` are admin-only, since a reviewer has to download every file.
 
 **Upload checks** (exam papers and lecture materials): the extension must be allowed (`400 File type .xyz not allowed`), the file must not be empty (`400 Uploaded file is empty`) or over the size limit (`413`), and the file's real content must match its extension, so a text file renamed `.pdf` is refused with `400 File content does not look like a real .pdf file`. A `.txt` file is accepted if it has no NUL bytes, or if it starts with a UTF-16 BOM. Downloads are always sent as attachments, never shown in the page.
 
@@ -196,25 +198,27 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| POST | `/api/lecture-materials` | any user *(PHP: students too, see section 8)* | multipart: `course_id`, `title`, `material_type` (`notes/slides/assignment/other`), `instructor_name?` (see the rule below), `term?`, `description?`, `file` (pdf/ppt/pptx/doc/docx/txt/zip/png/jpg) |
-| GET | `/api/lecture-materials` | any user | query: `course_id`, `instructor_name`, `material_type`, `term`, `q`, `skip`, `limit`; *(PHP)* `mine=true`, `status` (section 8). Approved materials only by default |
-| GET | `/api/lecture-materials/by-course/{course_id}` | any user | `{course_id, course_code, course_title, instructors: [{instructor_name, materials: [...]}]}` |
-| GET | `/api/lecture-materials/{id}` | any user | |
-| GET | `/api/lecture-materials/{id}/download` | any user | returns the file as an attachment |
+| POST | `/api/lecture-materials` | student, admin | multipart: `course_id`, `title`, `material_type` (`notes/slides/assignment/other`), `instructor_name?` (see the rule below), `term?`, `description?`, `file` (pdf/ppt/pptx/doc/docx/txt/zip/png/jpg) |
+| GET | `/api/lecture-materials` | student, admin | query: `course_id`, `instructor_name`, `material_type`, `term`, `q`, `skip`, `limit`; *(PHP)* `mine=true`, `status` (section 8). Approved materials only by default |
+| GET | `/api/lecture-materials/by-course/{course_id}` | student, admin | `{course_id, course_code, course_title, instructors: [{instructor_name, materials: [...]}]}` |
+| GET | `/api/lecture-materials/{id}` | student, admin | |
+| GET | `/api/lecture-materials/{id}/download` | student, admin | returns the file as an attachment |
 | DELETE | `/api/lecture-materials/{id}` | uploader, admin *(PHP: no HOD since 1 Dec)* | 204. *(PHP)* `404` for a hidden one, as for exam papers |
 | POST | `/api/lecture-materials/{id}/approve` | admin *(PHP)* | as for exam papers |
 | POST | `/api/lecture-materials/{id}/reject` | admin *(PHP)* | body `{note?}`, as for exam papers |
 
 ## 10. GPA / CGPA (`gpa.py`)
 
+*(PHP)* **Students and admins only, on purpose:** the GPA calculator is part of the Archive, so a teacher, HOD or coordinator gets `403`, even one who also studies (decided 3 Dec, #140). Staff who study need a student account.
+
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/gpa/grade-scale` | any user | `{grade_points: {"A": 4.0, ...}, excluded_grades: [...]}` |
-| POST | `/api/gpa/calculate` | any user | nothing is saved (see below) |
-| GET | `/api/gpa/records` | self | the logged-in student's saved grades |
-| POST | `/api/gpa/records` | self | body `{term, course_code, course_title?, credit_hours, grade}`; 409 if that course is already saved for that term |
-| DELETE | `/api/gpa/records/{id}` | self | 404 if it is not yours |
-| GET | `/api/gpa/summary` | self | query `repeat_policy` (`all/latest/best`); same shape as the calculate response |
+| GET | `/api/gpa/grade-scale` | student, admin | `{grade_points: {"A": 4.0, ...}, excluded_grades: [...]}` |
+| POST | `/api/gpa/calculate` | student, admin | nothing is saved (see below) |
+| GET | `/api/gpa/records` | student, admin (own records) | the logged-in student's saved grades |
+| POST | `/api/gpa/records` | student, admin (own records) | body `{term, course_code, course_title?, credit_hours, grade}`; 409 if that course is already saved for that term |
+| DELETE | `/api/gpa/records/{id}` | student, admin (own records) | 404 if it is not yours |
+| GET | `/api/gpa/summary` | student, admin (own records) | query `repeat_policy` (`all/latest/best`); same shape as the calculate response |
 
 `POST /api/gpa/calculate` request:
 
@@ -242,11 +246,11 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/software-resources` | any user | query: `course_id`, `category`, `q`, `skip`, `limit` |
-| GET | `/api/software-resources/{id}` | any user | |
-| POST | `/api/software-resources` | teacher, hod, coordinator, admin | `{name, category?, description?, download_url (http/https), instructions?, course_id?}` |
-| PUT | `/api/software-resources/{id}` | teacher, hod, coordinator, admin | any subset |
-| DELETE | `/api/software-resources/{id}` | teacher, hod, coordinator, admin | 204 |
+| GET | `/api/software-resources` | student, admin | query: `course_id`, `category`, `q`, `skip`, `limit` |
+| GET | `/api/software-resources/{id}` | student, admin | |
+| POST | `/api/software-resources` | admin | `{name, category?, description?, download_url (http/https), instructions?, course_id?}` |
+| PUT | `/api/software-resources/{id}` | admin | any subset |
+| DELETE | `/api/software-resources/{id}` | admin | 204 |
 
 ## 12. Event calendar (`events.py`)
 

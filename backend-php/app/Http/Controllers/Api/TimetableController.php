@@ -15,6 +15,7 @@ use App\Services\TimetableImport\TimetableParser;
 use App\Services\TimetableImport\TimetableRow;
 use App\Support\DayTime;
 use App\Support\DryRun;
+use App\Support\OwnSection;
 use App\Support\Roles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -49,6 +50,7 @@ class TimetableController extends Controller
         ]);
 
         $query = TimetableEntry::query();
+        OwnSection::limit($query, $request->user(), $q['section_id'] ?? null);
         foreach (['section_id', 'teacher_id', 'room_id', 'course_id'] as $column) {
             if ($q[$column] ?? null) {   // 0 means "no filter", as in Python
                 $query->where($column, $q[$column]);
