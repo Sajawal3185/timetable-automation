@@ -238,10 +238,12 @@ console.log("3b. A check that answers after the file, kind or department changed
     submit(w, $(d, "dpUploadForm"));
     await until(() => held.length > 0);
     check($(d, "dpSave").disabled, `${what}: Save stays closed while the check runs`);
+    check(["dpFile", "dpKind", "dpDept"].every((id) => $(d, id).disabled), `${what}: file, kind and department are locked while it runs`);
     await change();
     held.splice(0).forEach((go) => go());   // the old check answers now
     await sleep(1500);
     check($(d, "dpSave").disabled && !$(d, "dpReportCard"), `${what}: its late answer opens nothing and shows no report`);
+    check(["dpFile", "dpKind", "dpDept"].every((id) => !$(d, id).disabled), `${what}: and unlocks them again`);
   };
   await late(() => chooseFile(w, d, "other.csv", "Section,Semester,Students\nBSSE-9E,9,30\n"), "another file");
   await late(() => { $(d, "dpKind").value = "courses"; $(d, "dpKind").dispatchEvent(new w.Event("change")); }, "another kind");
@@ -255,6 +257,56 @@ console.log("3b. A check that answers after the file, kind or department changed
   }, "another department");
   const sections = (await api("GET", "/api/sections", admin.token)).data;
   check(!sections.some((s) => /BSSE-9D|BSSE-9E/.test(s.name)), "nothing was saved");
+  check(errors.length === 0, "no page errors " + errors.join("; "));
+}
+
+console.log("3d. A save locks the file, kind and department, and says what it saved and where (Amna's 6 Dec review of #141)");
+{
+  const held = [];
+  let failWith = 0;   // a status to answer the next save with instead of the server's answer
+  const { w, d, errors } = await open("timetable/department.html?department=" + se.id, "adm-100001", { side: "timetable", wait: 2000,
+    setup(w) {
+      const real = w.fetch;
+      w.fetch = (u, o) => {
+        if (!/\/import(\/|$)/.test(String(u))) return real(u, o);
+        const saving = o && o.body && o.body.get && o.body.get("dry_run") === "false";
+        if (saving && failWith) {
+          const status = failWith;
+          failWith = 0;
+          return Promise.resolve(new Response(JSON.stringify({ detail: "Upstream timed out" }), { status, headers: { "Content-Type": "application/json" } }));
+        }
+        return saving ? new Promise((res) => held.push(() => res(real(u, o)))) : real(u, o);
+      };
+    } });
+  await until(() => rows(d, "dpStaffTable").length > 0);
+  [...d.querySelectorAll(".dp-tab")].find((t) => t.textContent === "Uploads").click();
+  $(d, "dpKind").value = "sections";
+  $(d, "dpKind").dispatchEvent(new w.Event("change"));
+  chooseFile(w, d, "sections-3d.csv", "Section,Semester,Students\nBSSE-9F,9,33\n");
+  submit(w, $(d, "dpUploadForm"));
+  await until(() => !$(d, "dpSave").disabled);
+  $(d, "dpSave").click();
+  await until(() => held.length > 0);
+  check(["dpFile", "dpKind", "dpDept", "dpCheck", "dpSave"].every((id) => $(d, id).disabled),
+    "while saving, file, kind, department, Check and Save are all locked");
+  check(/^Saving sections-3d\.csv \(.+\) for Software Engineering \(SE\)/.test(text(d, "dpUploadMsg")), "  and it says what is being saved: " + text(d, "dpUploadMsg"));
+  held.splice(0).forEach((go) => go());
+  await until(() => /^Saved/.test(text(d, "dpUploadMsg")));
+  check(/^Saved sections-3d\.csv \(.+\) for Software Engineering \(SE\)\.$/.test(text(d, "dpUploadMsg")), "the saved message names the file, kind and department: " + text(d, "dpUploadMsg"));
+  check(["dpFile", "dpKind", "dpDept"].every((id) => !$(d, id).disabled), "  and unlocks them");
+  const saved = (await api("GET", "/api/sections?department_id=" + se.id, admin.token)).data;
+  check(saved.some((s) => s.name === "BSSE-9F" && s.student_count === 33), "  and it really saved BSSE-9F to SE");
+
+  // A gateway error on save: the server may have saved it, so the page says so.
+  chooseFile(w, d, "sections-3d2.csv", "Section,Semester,Students\nBSSE-9G,9,34\n");
+  submit(w, $(d, "dpUploadForm"));
+  await until(() => !$(d, "dpSave").disabled);
+  failWith = 504;
+  $(d, "dpSave").click();
+  await until(() => /may or may not have finished/.test(text(d, "dpUploadMsg")));
+  check(/^Saving sections-3d2\.csv \(.+\) for Software Engineering \(SE\) may or may not have finished: .*Save again to make sure; nothing is added twice\.$/.test(text(d, "dpUploadMsg")),
+    "a 504 on save says which file and department, and that Save again is safe: " + text(d, "dpUploadMsg"));
+  check(!$(d, "dpSave").disabled && ["dpFile", "dpKind", "dpDept"].every((id) => !$(d, id).disabled), "  Save stays open and the selection unlocks");
   check(errors.length === 0, "no page errors " + errors.join("; "));
 }
 
