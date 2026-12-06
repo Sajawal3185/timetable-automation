@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\EventResource;
 use App\Models\Department;
 use App\Models\Event;
+use App\Models\User;
+use App\Support\Roles;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
@@ -17,12 +19,16 @@ use Illuminate\Validation\Rule;
 
 /**
  * Institutional event calendar (backend/app/routers/events.py).
- * Reading needs a login; create, change and delete are for admins and HODs
- * (the route middleware does that, as for rooms).
+ * Reading needs a login; create, change and delete are for admins, and for a
+ * HOD or coordinator on their own department's events (the route middleware
+ * lets them in, Roles::managesDepartment() keeps them to their department).
+ * University-wide events (no department) are admins only.
  */
 class EventController extends Controller
 {
     private const DB_CONSTRAINT = 'Database constraint violation (e.g., end_date cannot be earlier than start_date)';
+
+    private const OWN_DEPARTMENT = "You can only manage your own department's events";
 
     /**
      * Filters: month=YYYY-MM, from_date, to_date, event_type, department_id.
@@ -80,7 +86,7 @@ class EventController extends Controller
             'department_id' => ['nullable', 'integer'],
         ]);
 
-        $this->checkDepartment($data['department_id'] ?? null);
+        $this->checkDepartment($data['department_id'] ?? null, $request->user());
 
         try {
             $event = Event::create([...$data, 'created_by' => $request->user()->id]);
@@ -105,6 +111,7 @@ class EventController extends Controller
         ]);
 
         $event = $this->find($eventId);
+        $this->checkOwner($event, $request->user());
 
         // An explicit null would break these columns; say so instead of a 500.
         foreach (['title', 'event_type', 'start_date'] as $field) {
@@ -113,7 +120,9 @@ class EventController extends Controller
             }
         }
 
-        $this->checkDepartment($data['department_id'] ?? null);
+        if (array_key_exists('department_id', $data)) {
+            $this->checkDepartment($data['department_id'], $request->user());
+        }
 
         $event->fill($data);   // not saved yet, so a refused change leaves the row alone
         if ($event->end_date && $event->end_date->lt($event->start_date)) {
@@ -129,9 +138,11 @@ class EventController extends Controller
         return new EventResource($event->fresh());
     }
 
-    public function destroy(int $eventId): Response
+    public function destroy(Request $request, int $eventId): Response
     {
-        $this->find($eventId)->delete();
+        $event = $this->find($eventId);
+        $this->checkOwner($event, $request->user());
+        $event->delete();
 
         return response()->noContent();
     }
@@ -141,10 +152,22 @@ class EventController extends Controller
         return Event::find($eventId) ?? abort(404, 'Event not found');
     }
 
-    private function checkDepartment(?int $departmentId): void
+    /** The department exists, and the user runs it (null = university-wide = admins only). */
+    private function checkDepartment(?int $departmentId, User $user): void
     {
         if ($departmentId !== null && Department::find($departmentId) === null) {
             abort(404, 'Department not found');
+        }
+        if (! Roles::managesDepartment($user, $departmentId)) {
+            abort(403, self::OWN_DEPARTMENT);
+        }
+    }
+
+    /** The event as it is now belongs to the user's department (or they are an admin). */
+    private function checkOwner(Event $event, User $user): void
+    {
+        if (! Roles::managesDepartment($user, $event->department_id)) {
+            abort(403, self::OWN_DEPARTMENT);
         }
     }
 

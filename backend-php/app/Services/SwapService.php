@@ -44,7 +44,10 @@ final class SwapService
         return $user->role === Roles::TEACHER && $entry->teacher !== null && $entry->teacher->user_id === $user->id;
     }
 
-    /** An admin, or the HOD of the requester's department; never the requester themselves. */
+    /**
+     * An admin, or the HOD or coordinator of the requester's department; never the
+     * requester themselves.
+     */
     public static function canDecide(User $user, SwapRequest $swap): bool
     {
         $requester = $swap->requester;
@@ -52,11 +55,7 @@ final class SwapService
             return false;
         }
 
-        return match ($user->role) {
-            Roles::ADMIN => true,
-            Roles::HOD => $user->department_id !== null && $user->department_id === $requester->department_id,
-            default => false,
-        };
+        return Roles::managesDepartment($user, $requester->department_id);
     }
 
     public static function create(int $entryId, int $targetEntryId, ?string $reason): SwapRequest
@@ -150,8 +149,8 @@ final class SwapService
     }
 
     /**
-     * Teachers: their own requests. HOD: the pending requests of their
-     * department. Admin: every pending request (an admin has no department).
+     * Teachers: their own requests. HOD and coordinator: the pending requests of
+     * their department. Admin: every pending request (an admin has no department).
      *
      * @return Collection<int, SwapRequest>
      */
@@ -163,7 +162,7 @@ final class SwapService
             Roles::TEACHER => $user->teacher
                 ? $query->where('requester_teacher_id', $user->teacher->id)->get()
                 : collect(),
-            Roles::HOD => $query->where('status', 'pending')
+            Roles::HOD, Roles::COORDINATOR => $query->where('status', 'pending')
                 ->whereHas('requester', fn ($q) => $q->where('department_id', $user->department_id))->get(),
             Roles::ADMIN => $query->where('status', 'pending')->get(),
             default => abort(403, 'Not allowed to list swap requests'),

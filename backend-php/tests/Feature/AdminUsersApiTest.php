@@ -136,8 +136,11 @@ class AdminUsersApiTest extends TestCase
         $this->putJson("/api/admin/users/{$user->id}", ['department_id' => null])->assertStatus(400);   // a HOD keeps one
         $this->putJson("/api/admin/users/{$user->id}", ['department_id' => 999])->assertStatus(400)->assertExactJson(['detail' => 'Department not found']);
         $this->putJson("/api/admin/users/{$user->id}", ['role' => 'student'])->assertStatus(400);
-        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'admin'])->assertOk()->assertJsonPath('role', 'admin');
-        $this->assertSame('admin', $user->fresh()->role);
+        // admins come from admin:create only, never from this screen
+        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'admin'])->assertStatus(400)
+            ->assertExactJson(['detail' => 'role must be one of: teacher, hod, coordinator']);
+        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'coordinator'])->assertOk()->assertJsonPath('role', 'coordinator');
+        $this->assertSame('coordinator', $user->fresh()->role);
     }
 
     public function test_nobody_changes_their_own_role(): void
@@ -154,16 +157,16 @@ class AdminUsersApiTest extends TestCase
     {
         $user = User::factory()->role('teacher')->create(['department_id' => $this->se->id]);
         $token = $this->tokenFor($user);
-        $this->asUser($this->admin)->putJson("/api/admin/users/{$user->id}", ['role' => 'admin'])->assertOk();
+        $this->asUser($this->admin)->putJson("/api/admin/users/{$user->id}", ['role' => 'coordinator'])->assertOk();
 
-        // The role comes from the database, not the token: the old token now opens admin pages.
+        // The role comes from the database, not the token: the old token now opens the users screen.
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->getJson('/api/admin/users')->assertOk();
     }
 
     public function test_demotion_takes_effect_on_the_next_request(): void
     {
-        $other = User::factory()->role('admin')->create();
+        $other = User::factory()->role('coordinator')->create(['department_id' => $this->se->id]);
         $token = $this->tokenFor($other);
         $this->asUser($this->admin)->putJson("/api/admin/users/{$other->id}", ['role' => 'teacher'])->assertOk()
             ->assertJsonPath('role', 'teacher');
@@ -178,7 +181,8 @@ class AdminUsersApiTest extends TestCase
         $record = Teacher::factory()->create(['user_id' => User::factory()->role('teacher')->create()->id]);
         $this->asUser($this->admin);
 
-        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'admin', 'teacher_id' => $record->id])->assertStatus(409);
+        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'hod', 'department_id' => $this->se->id, 'teacher_id' => $record->id])
+            ->assertStatus(409);
         $this->assertSame('teacher', $user->fresh()->role);
     }
 
@@ -186,10 +190,10 @@ class AdminUsersApiTest extends TestCase
     {
         $user = User::factory()->role('teacher')->create();
         Log::spy();
-        $this->asUser($this->admin)->putJson("/api/admin/users/{$user->id}", ['role' => 'admin'])->assertOk();
+        $this->asUser($this->admin)->putJson("/api/admin/users/{$user->id}", ['role' => 'hod', 'department_id' => $this->se->id])->assertOk();
 
         Log::shouldHaveReceived('info')->once()->with('Role changed',
-            ['user_id' => $user->id, 'from' => 'teacher', 'to' => 'admin', 'by' => $this->admin->id]);
+            ['user_id' => $user->id, 'from' => 'teacher', 'to' => 'hod', 'by' => $this->admin->id]);
     }
 
     public function test_a_students_department_follows_their_section(): void
@@ -296,9 +300,9 @@ class AdminUsersApiTest extends TestCase
         $adminWithEmail = User::factory()->role('admin')->create(['email' => 'someone@example.com']);
         $this->putJson("/api/admin/users/{$adminWithEmail->id}", ['password' => 'new-password-1'])->assertStatus(400)
             ->assertExactJson(['detail' => "An admin's password can't be set here"]);
-        // demoting in the same request doesn't get past it: the role BEFORE the request counts
+        // and an admin can't be demoted here at all (admin:create makes and keeps admins)
         $this->putJson("/api/admin/users/{$otherAdmin->id}", ['role' => 'teacher', 'password' => 'new-password-1'])
-            ->assertStatus(400)->assertExactJson(['detail' => "An admin's password can't be set here"]);
+            ->assertStatus(400)->assertExactJson(['detail' => 'Only teacher, HOD and coordinator accounts can change role']);
         $this->assertSame('admin', $otherAdmin->fresh()->role);   // the role change rolled back too
 
         foreach ([$withEmail, $otherAdmin] as $user) {

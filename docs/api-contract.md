@@ -9,7 +9,9 @@ FastAPI's live docs at `/docs` can be used to check it.
 
 - **URLs:** every endpoint is `{API_BASE}/api/...`. Bodies are JSON, except file uploads (multipart). In the frontend, `API_BASE = null` switches to the mock files.
 - **Tokens** expire after 60 minutes (`ACCESS_TOKEN_EXPIRE_MINUTES`). There is no refresh token: on any `401` the frontend sends the user back to the login page.
-- **Auth:** every endpoint except `POST /api/auth/login`, `POST /api/auth/activate`, the signup and forgot-password endpoints (section 2) and `GET /api/health` needs `Authorization: Bearer <JWT>`. Roles (lowercase): `student`, `teacher`, `hod`, `admin`. The role always comes from the database, never from the request.
+- **Auth:** every endpoint except `POST /api/auth/login`, `POST /api/auth/activate`, the signup and forgot-password endpoints (section 2) and `GET /api/health` needs `Authorization: Bearer <JWT>`. Roles (lowercase): `student`, `teacher`, `hod`, `coordinator`, `admin`. The role always comes from the database, never from the request.
+- **Who runs what** (decided 3 Dec): `admin` is the project team (accounts made by the `admin:create` command, never through the API): every department in the Timetable, and the Archive's reviewers. Each department has **one `coordinator`** (its Timetable admin: users, HOD, timetable, swaps, makeups, events) and **one `hod`**; both are promoted teachers and work only on their own department. Coordinators have no Archive powers. Below, "hod, coordinator" on a department's data means *of that department*.
+- **Coordinator, on purpose** (review of #136): a coordinator may make a teacher of their department its `hod`, and may change the department's HOD back to `teacher` (one coordinator records the HOD the department names). A coordinator's own upload is published at once, like a HOD's (`Roles::STAFF`); the Archive's student + admin rule (#140) then closes uploads to coordinators altogether. A coordinator links only teacher records **of their own department**: a teacher record with no department is `403` "That teacher record belongs to another department" for them; an admin gives it a department or links it.
 - **Errors** look like `{"detail": "message"}`. Validation errors (422) carry a list in `detail`. A role that is not allowed gets `403 {"detail": "You do not have permission for this action"}`. Swap conflicts (409) carry an object: `{"detail": {"message": "...", "conflicts": [...]}}`.
 - **Formats:** dates `YYYY-MM-DD`; times `HH:MM` (24 hour); days `Monday` ... `Sunday` (short forms like `Mon` are accepted only in query strings); timestamps ISO 8601.
 - **Pagination:** list endpoints take `skip` and `limit`. Exam papers and materials also return `X-Total-Count`.
@@ -29,7 +31,7 @@ FastAPI's live docs at `/docs` can be used to check it.
 | POST | `/api/auth/login` | anyone | `{identifier, password}` | `200 {token, user}` (user object below) | `401 Invalid credentials` (same message for unknown user, wrong password, not activated, disabled) |
 | POST | `/api/auth/activate` | anyone | `{identifier, new_password}` (8+ chars, max 72 bytes) | `200` same as login | `400 This account cannot be activated` (not on the roster, not a student, already has a password) |
 | GET | `/api/auth/me` | any user | | `200` user object | `401` |
-| POST | `/api/auth/users` | admin | `{name, identifier, password, role, department_id}` (password 8+ chars; `role` is `teacher`, `hod` or `admin`; `department_id` is **required when `role` is `hod`**) | `201` user object | `403`, `400` bad role, `400` `hod` without `department_id` or unknown department, `409` identifier exists |
+| POST | `/api/auth/users` | admin | `{name, identifier, password, role, department_id}` (password 8+ chars; `role` is `teacher`, `hod` or `coordinator`, never `admin`; `department_id` is **required when `role` is `hod` or `coordinator`**) | `201` user object | `403`, `400` bad role, `400` `hod`/`coordinator` without `department_id` or unknown department, `409` identifier exists, or the department already has a HOD / coordinator |
 
 `identifier` is the login key: the roll number for students (for example `se-9244330`), and the staff identifier for staff. It is trimmed and lowercased before use. Send `Authorization: Bearer <token>` afterwards.
 
@@ -59,7 +61,7 @@ New formats are one line in `config/timetable.php` (`signup.student_patterns`). 
 | POST | `/api/auth/forgot-password` | `{identifier}` (ID or email) | always `202 {detail}`, so it can't reveal which accounts exist | `429` only from the per-address limit |
 | POST | `/api/auth/reset-password` | `{identifier, code, new_password}` | `200 {detail}`; every older token stops working | `400` wrong code, a newer code replaced it meanwhile, or unknown account (same message), `422` an admin's new password is under 12 characters (checked only after the code, so it reveals nothing; the code still works), `429` too many tries |
 
-**Admin passwords are 12 characters at least, everyone else's 8** (`Security::minPassword`, one place). That covers every way an admin password is set: `POST /api/auth/users` with `role: admin`, reset-password, `admin:create` and `admin:reset-password`. `PUT /api/admin/users/{id}` never sets an admin's password, and there is no change-password endpoint. **Not covered:** making an existing account an admin (`PUT /api/admin/users/{id}` `{role: "admin"}`) keeps its old password, which may be 8 to 11 characters; a hash can't be measured. Whoever is promoted should set a new one with Forgot password.
+**Admin passwords are 12 characters at least, everyone else's 8** (`Security::minPassword`, one place). That covers every way an admin password is set: reset-password, `admin:create` and `admin:reset-password`. The API makes no admins (`POST /api/auth/users` and `PUT /api/admin/users/{id}` refuse `role: "admin"`), `PUT /api/admin/users/{id}` never sets an admin's password, and there is no change-password endpoint, so every admin password is 12+ from the start.
 
 **Known trade-off (admins):** the login limit of 30 tries a minute per account counts tries from any address, so someone who knows an admin's email can keep that admin throttled out by sending wrong passwords from 3 or more addresses (each address alone stops at 10 a minute, and a refused try doesn't count towards the account). `admin:reset-password` doesn't end it, because the limit counts tries, not passwords. Restarting the service on Render clears the counters (they are in its file cache), and the other admins are never affected (DEPLOY.md).
 
@@ -70,9 +72,9 @@ User object: `{id, name, role, identifier, department_id, section_id, teacher_id
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
 | POST | `/api/swap-requests` | teacher (owner of the class) | body `{entry_id, target_entry_id, reason?}`. `201` returns the swap plus `warnings: [{type, entry_id, detail, severity}]` (soft conflicts do not block). `400` same class twice, or both classes are the same course for the same section, `403` not your class, `404` entry missing, `409` hard clash (with `conflicts`) or a pending swap already exists |
-| GET | `/api/swap-requests` | teacher, hod, admin | teacher: own requests; hod: pending requests of their department; admin: all pending |
-| POST | `/api/swap-requests/{id}/approve` | hod (same department as the requester), admin | optional body `{note?}`. `403` not allowed to decide (including your own request), `404`, `409` already decided or a hard clash now |
-| POST | `/api/swap-requests/{id}/reject` | hod (same department), admin | body `{note}` (required, not blank). Same errors as approve |
+| GET | `/api/swap-requests` | teacher, hod, coordinator, admin | teacher: own requests; hod and coordinator: pending requests of their department; admin: all pending |
+| POST | `/api/swap-requests/{id}/approve` | hod or coordinator (same department as the requester), admin | optional body `{note?}`. `403` not allowed to decide (including your own request), `404`, `409` already decided or a hard clash now |
+| POST | `/api/swap-requests/{id}/reject` | hod or coordinator (same department), admin | body `{note}` (required, not blank). Same errors as approve |
 | POST | `/api/swap-requests/{id}/cancel` | teacher (the requester) | `403` not the requester, `409` already decided |
 
 Swap object: `{id, requester_teacher_id, entry_id, target_entry_id, status (pending/approved/rejected/cancelled), reason, decided_by, decided_at, decision_note, created_at}`. An approved swap exchanges the day and times of the two entries; each keeps its own teacher, section and room.
@@ -81,11 +83,11 @@ Swap object: `{id, requester_teacher_id, entry_id, target_entry_id, status (pend
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| POST | `/api/makeup/find-slots` | teacher, hod, admin | body `{section_id, teacher_id, course_id, duration_minutes? (30-240, default 60), preferred_room_id?, days?, term?}`. Returns `[{day_of_week, start_time, end_time, recommended_room, fallback_rooms, soft_warnings}]`; room object `{room_id, room_name, capacity, room_type, building, is_preferred}`. `403` not allowed to act for this teacher (see below), `422` bad day or unknown section/teacher/course |
-| POST | `/api/makeup` | teacher, hod, admin | body `{course_id, section_id, teacher_id, room_id, day_of_week, start_time, end_time, class_date?, reason?, term?}`. `201` returns the makeup. `403` not allowed to book for this teacher, `404` something not found, `409` room too small or capacity unknown, wrong room type (a lab course needs a lab room, a lecture course cannot use a lab), a clash, or the room was booked by someone else a moment ago, `422` end before start or bad day |
+| POST | `/api/makeup/find-slots` | teacher, hod, coordinator, admin | body `{section_id, teacher_id, course_id, duration_minutes? (30-240, default 60), preferred_room_id?, days?, term?}`. Returns `[{day_of_week, start_time, end_time, recommended_room, fallback_rooms, soft_warnings}]`; room object `{room_id, room_name, capacity, room_type, building, is_preferred}`. `403` not allowed to act for this teacher (see below), `422` bad day or unknown section/teacher/course |
+| POST | `/api/makeup` | teacher, hod, coordinator, admin | body `{course_id, section_id, teacher_id, room_id, day_of_week, start_time, end_time, class_date?, reason?, term?}`. `201` returns the makeup. `403` not allowed to book for this teacher, `404` something not found, `409` room too small or capacity unknown, wrong room type (a lab course needs a lab room, a lecture course cannot use a lab), a clash, or the room was booked by someone else a moment ago, `422` end before start or bad day |
 | GET | `/api/makeup` | any user | query: `section_id`, `teacher_id`. Only `scheduled` ones |
 
-Who may act for which teacher: a teacher only for their own `Teacher` record, an HOD for any teacher in their own department, an admin for anyone.
+Who may act for which teacher: a teacher only for their own `Teacher` record, a HOD or coordinator for any teacher in their own department, an admin for anyone.
 
 Makeup object: `{id, course_id, section_id, teacher_id, room_id, class_date, day_of_week, start_time, end_time, reason, status (scheduled/cancelled)}`.
 
@@ -109,12 +111,12 @@ Notification object: `{id, type (schedule_changed/swap_requested/swap_approved/s
 | GET | `/api/rooms` | any user | query: `min_capacity`, `building`, `search`, `skip`, `limit` |
 | GET | `/api/rooms/empty` | any user | query: `day`, `start`, `end` (all required), `min_capacity`. Rooms with no class overlapping `[start, end)`, smallest first, rooms with unknown capacity last |
 | GET | `/api/rooms/{id}` | any user | 404 if missing |
-| POST | `/api/rooms` | hod, admin | body `{name, capacity, building?}`; 409 if name exists |
-| PUT | `/api/rooms/{id}` | hod, admin | any subset of the body above |
+| POST | `/api/rooms` | hod, coordinator, admin | body `{name, capacity, building?}`; 409 if name exists |
+| PUT | `/api/rooms/{id}` | hod, coordinator, admin | any subset of the body above |
 | GET | `/api/departments` | any user | `[{id, name, code}]` |
 | GET | `/api/courses` | any user | query: `department_id`, `search`, `skip`, `limit` |
 | GET | `/api/sections` | any user | query: `department_id`. Returns `[{id, name, department_id, student_count}]` by name. Lets the frontend offer "pick a section" and show section names *(PHP backend only)* |
-| GET | `/api/teachers` | any user | query: `department_id`; admins also `unlinked=true` (no account linked yet). Returns `[{id, name, department_id}]` by name; admins also get `user_id` (`null` until an admin links an account) *(PHP backend only)* |
+| GET | `/api/teachers` | any user | query: `department_id`; admins and coordinators also `unlinked=true` (no account linked yet). Returns `[{id, name, department_id}]` by name; admins and coordinators (who link accounts on the users screen) also get `user_id` (`null` until an account is linked) *(PHP backend only)* |
 
 Room object: `{id, name, capacity, building}`. `capacity` is `null` when unknown (rooms created by a timetable import); the makeup solver never uses such a room. Course object: `{id, code, title, credit_hours, department_id}`.
 
@@ -122,15 +124,15 @@ Room object: `{id, name, capacity, building}`. `capacity` is `null` when unknown
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/admin/users` | admin | query: `role`, `department_id`, `unlinked=true` (teachers and HODs with no teacher record: the ones to link; admins never have one), `skip`, `limit` (`X-Total-Count`). Users by name: the user object plus `email`, `email_verified`, `is_active`, `roll_number` |
-| PUT | `/api/admin/users/{id}` | admin | body: any of `{role, teacher_id, department_id, password, roll_number}`; only the fields sent change. `password` is only for accounts with no email (they can't use forgot-password), never an admin's; their older tokens stop working. `roll_number` (students only) corrects it, or `null` frees it for its real owner. `role` is `teacher`, `hod` or `admin`; `teacher_id` links the account to a teacher record (`null` unlinks), which fills `teacher_id` in `/api/auth/me`. `400` your own role, a student account (they can't get a staff role or a teacher record), a HOD without a department, a student's department that doesn't match their section's, unknown department or teacher, a password for an account with an email or for an admin, a roll number for a staff account or in the wrong shape; `404` user missing; `409` that teacher record or roll number belongs to another account; `422` a password shorter than 8 characters, over 72 bytes or with a NUL byte |
+| GET | `/api/admin/users` | admin, coordinator | query: `role`, `department_id`, `unlinked=true` (teachers and HODs with no teacher record: the ones to link; admins never have one), `skip`, `limit` (`X-Total-Count`). Users by name: the user object plus `email`, `email_verified`, `is_active`, `roll_number`. A coordinator sees only the teachers, HOD and coordinator of their own department (the filters can only narrow that) |
+| PUT | `/api/admin/users/{id}` | admin, coordinator | body: any of `{role, teacher_id, department_id, password, roll_number}`; only the fields sent change. `password` is only for accounts with no email (they can't use forgot-password), never an admin's; their older tokens stop working. `roll_number` (students only) corrects it, or `null` frees it for its real owner. `role` is `teacher`, `hod` or `coordinator`, for a teacher, HOD or coordinator account only (students keep theirs; admins are never made or changed here); one HOD and one coordinator per department. `teacher_id` links the account to a teacher record (`null` unlinks), which fills `teacher_id` in `/api/auth/me`. **A coordinator** may send only `role` and `teacher_id`, for their own department's staff and teacher records (anything else `403`; another department's account `404`). **Handing over:** a coordinator who sets `role: "coordinator"` on someone becomes a `teacher` in the same step (call `/api/auth/me` again afterwards). `400` your own role, a student or admin account, `role: "admin"`, a HOD or coordinator left without a department (checked only when the request changes the role or the department, so an old HOD saved without one can still get a teacher record; an admin then gives them a department), a student's department that doesn't match their section's, unknown department or teacher, a password for an account with an email or for an admin, a roll number for a staff account or in the wrong shape; `404` user missing; `409` that teacher record or roll number belongs to another account, or the department already has a HOD / coordinator (`"SE already has a HOD (Ms. Sara Khan). Change them back to teacher first."`); `422` a password shorter than 8 characters, over 72 bytes or with a NUL byte |
 
 ## 7. Timetable (`timetable.py`)
 
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/timetable` | any user | query: `section_id`, `teacher_id`, `room_id`, `course_id`, `department_id`, `day`, `skip`, `limit` |
-| POST | `/api/timetable/import` | hod, admin | multipart form: `department_code` (SE/AI/CS/IT), `dry_run` (default `true`), `file` (.xlsx/.csv, max 10 MB; the PHP backend also takes .xls and .pdf) |
+| POST | `/api/timetable/import` | hod, coordinator (own department), admin | multipart form: `department_code` (SE/AI/CS/IT; `403` "You can only upload your own department's timetable"), `dry_run` (default `true`), `file` (.xlsx/.csv, max 10 MB; the PHP backend also takes .xls and .pdf) |
 
 Entry object: `{id, section_id, course_id, teacher_id, room_id, day_of_week, start_time, end_time}`.
 
@@ -230,9 +232,9 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 | --- | --- | --- | --- |
 | GET | `/api/software-resources` | any user | query: `course_id`, `category`, `q`, `skip`, `limit` |
 | GET | `/api/software-resources/{id}` | any user | |
-| POST | `/api/software-resources` | teacher, hod, admin | `{name, category?, description?, download_url (http/https), instructions?, course_id?}` |
-| PUT | `/api/software-resources/{id}` | teacher, hod, admin | any subset |
-| DELETE | `/api/software-resources/{id}` | teacher, hod, admin | 204 |
+| POST | `/api/software-resources` | teacher, hod, coordinator, admin | `{name, category?, description?, download_url (http/https), instructions?, course_id?}` |
+| PUT | `/api/software-resources/{id}` | teacher, hod, coordinator, admin | any subset |
+| DELETE | `/api/software-resources/{id}` | teacher, hod, coordinator, admin | 204 |
 
 ## 12. Event calendar (`events.py`)
 
@@ -240,8 +242,8 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 | --- | --- | --- | --- |
 | GET | `/api/events` | any user | query: `month` (`2026-10`), or `from_date`/`to_date`, plus `event_type`, `department_id` (also returns university-wide events) |
 | GET | `/api/events/{id}` | any user | |
-| POST | `/api/events` | hod, admin | `{title, event_type (deadline/event/holiday/department), description?, start_date, end_date?, location?, department_id?}` |
-| PUT | `/api/events/{id}` | hod, admin | any subset |
-| DELETE | `/api/events/{id}` | hod, admin | 204 |
+| POST | `/api/events` | hod, coordinator, admin | `{title, event_type (deadline/event/holiday/department), description?, start_date, end_date?, location?, department_id?}`. A HOD or coordinator only for their own `department_id`; university-wide events (no department) are admins only: `403` "You can only manage your own department's events" |
+| PUT | `/api/events/{id}` | hod, coordinator, admin | any subset; the same department rule, for the event as it is and as it would be |
+| DELETE | `/api/events/{id}` | hod, coordinator, admin | 204; the same department rule |
 
 An event that starts before the month but runs into it is included in that month.

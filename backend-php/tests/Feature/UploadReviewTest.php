@@ -401,7 +401,7 @@ class UploadReviewTest extends TestCase
         // HODs no longer review, but their uploads don't wait either (initialStatus:
         // only students and unlinked teachers are reviewed), linked or not.
         $this->paper('hod')->assertCreated()->assertJsonPath('status', 'approved');
-        $this->asUser(User::factory()->role('hod')->create(['department_id' => $this->c1->department_id]));
+        $this->asUser(User::factory()->role('hod')->create(['department_id' => Department::factory()->create()->id]));   // unlinked
         $this->post('/api/exam-papers', ['course_id' => $this->c1->id, 'title' => 't', 'term' => 'Fall 2025', 'exam_type' => 'final',
             'file' => Files::upload('p.pdf', Files::pdf())], self::JSON)->assertCreated()->assertJsonPath('status', 'approved');
     }

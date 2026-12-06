@@ -38,7 +38,8 @@ Route::middleware(['jwt'])->prefix('gpa')->group(function () {
 });
 
 // --- admin: the users screen (new in PHP, not in FastAPI) ---------------------
-Route::prefix('admin')->controller(AdminUserController::class)->middleware('role:'.Roles::ADMIN)->group(function () {
+// Admins; coordinators for their own department's staff (RoleChange).
+Route::prefix('admin')->controller(AdminUserController::class)->middleware('role:'.Roles::ADMIN.','.Roles::COORDINATOR)->group(function () {
     Route::get('/users', 'index');
     Route::put('/users/{userId}', 'update')->whereNumber('userId');
 });

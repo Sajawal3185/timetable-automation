@@ -128,7 +128,9 @@ Resources are not wrapped in `{"data": ...}` (turned off once in
 - `->middleware('jwt')`: any logged-in user (Python `Depends(get_current_user)`).
 - `->middleware('role:hod,admin')`: these roles only (Python `require_roles("hod", "admin")`).
   It logs the user in too, so you don't need `jwt` as well.
-  Groups: `'role:'.Roles::list(Roles::STAFF)` = teacher, hod, admin; `Roles::ADMINS` = hod, admin.
+  Groups: `'role:'.Roles::list(Roles::STAFF)` = teacher, hod, coordinator, admin; `Roles::ADMINS` = hod,
+  coordinator, admin (the Timetable's managers; a HOD or coordinator only for their own department:
+  `Roles::managesDepartment($user, $departmentId)`). The Archive checks `Roles::ADMIN` alone.
 - The logged-in user: `$request->user()`. The role always comes from the
   database row, never from the request body or the token.
 - **No role checks inside controllers.** Rules that need data (only the HOD
