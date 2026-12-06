@@ -41,6 +41,12 @@ final class Notifier
         return [...self::teacherUserIds([$teacherId]), ...self::studentUserIds([$sectionId])];
     }
 
+    /** A class changed by hand tells its teachers (before and after) and the students of its sections. @return list<int> */
+    public static function recipientsForEntries(array $teacherIds, array $sectionIds): array
+    {
+        return [...self::teacherUserIds($teacherIds), ...self::studentUserIds($sectionIds)];
+    }
+
     /** Imported teachers often have no login yet (user_id NULL): they are skipped. */
     private static function teacherUserIds(array $teacherIds): array
     {

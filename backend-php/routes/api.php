@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\SignupController;
 use App\Http\Controllers\Api\SoftwareResourceController;
 use App\Http\Controllers\Api\SwapController;
 use App\Http\Controllers\Api\TimetableController;
+use App\Http\Controllers\Api\TimetableEntryController;
 use App\Services\DepartmentImport;
 use App\Support\Roles;
 use Illuminate\Support\Facades\Route;
@@ -173,3 +174,9 @@ Route::prefix('swap-requests')->controller(SwapController::class)->group(functio
 // --- timetable (routers/timetable.py) ----------------------------------------
 Route::get('/timetable', [TimetableController::class, 'index'])->middleware('jwt');
 Route::post('/timetable/import', [TimetableController::class, 'import'])->middleware(['role:'.Roles::list(Roles::ADMINS), 'throttle:imports']);
+// One class by hand (new in PHP): the department's HOD or coordinator, or an admin (checked in the controller).
+Route::controller(TimetableEntryController::class)->middleware('role:'.Roles::list(Roles::ADMINS))->group(function () {
+    Route::post('/timetable', 'store');
+    Route::put('/timetable/{entryId}', 'update')->whereNumber('entryId');
+    Route::delete('/timetable/{entryId}', 'destroy')->whereNumber('entryId');
+});

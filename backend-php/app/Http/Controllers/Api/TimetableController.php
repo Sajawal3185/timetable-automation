@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\TimetableEntryResource;
 use App\Models\Department;
 use App\Models\Section;
+use App\Models\SwapRequest;
 use App\Models\TimetableEntry;
 use App\Services\TimetableImport\ImportIssue;
 use App\Services\TimetableImport\SheetReader;
@@ -17,6 +18,7 @@ use App\Support\DayTime;
 use App\Support\DryRun;
 use App\Support\OwnSection;
 use App\Support\Roles;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -29,6 +31,8 @@ use Throwable;
  *   GET  /api/timetable         list entries; the personal timetable calls it with teacher_id or section_id
  *   POST /api/timetable/import  upload a department timetable. Python reads .xlsx and .csv;
  *                               PHP also reads .xls and .pdf (see PdfTableReader).
+ *                               replace=true: the department's current classes go first.
+ * One class by hand: TimetableEntryController.
  */
 class TimetableController extends Controller
 {
@@ -84,9 +88,13 @@ class TimetableController extends Controller
         $request->validate([
             'department_code' => ['required', 'string'],
             'dry_run' => ['sometimes', 'nullable'],
+            'replace' => ['sometimes', 'nullable', 'in:true,false,1,0,on,off,yes,no,'],
             'file' => ['required', 'file'],
         ]);
         $dryRun = DryRun::from($request);   // missing or blank: true
+        // A new version of the department's timetable: its current classes go first,
+        // in the same transaction, so a class that moved isn't left in its old slot.
+        $replace = in_array(strtolower((string) $request->input('replace', '')), ['true', '1', 'on', 'yes'], true);
 
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
@@ -141,20 +149,41 @@ class TimetableController extends Controller
             'courses_created' => 0,
             'teachers_created' => 0,
             'rooms_created' => [],
+            'replace' => $replace,
+            // with replace: the department's classes (and swap requests on them) that go first
+            'entries_to_remove' => $replace ? self::departmentEntries($departmentId)->count() : 0,
+            'entries_removed' => 0,
+            'swaps_removed' => 0,
         ];
+        // Nothing valid: nothing is saved, and with replace nothing is removed either.
         if ($dryRun || $good === []) {
             return response()->json($report);
         }
 
+        $removed = ['entries_removed' => 0, 'swaps_removed' => 0];
         try {
-            $summary = DB::transaction(fn () => TimetableLoader::load($good, $code));
+            $summary = DB::transaction(function () use ($good, $code, $replace, $departmentId, &$removed) {
+                if ($replace) {
+                    $ids = self::departmentEntries($departmentId)->pluck('id')->all();
+                    foreach (array_chunk($ids, 500) as $chunk) {
+                        $removed['swaps_removed'] += SwapRequest::whereIn('entry_id', $chunk)->orWhereIn('target_entry_id', $chunk)->delete();
+                        $removed['entries_removed'] += TimetableEntry::whereIn('id', $chunk)->delete();
+                    }
+                }
+
+                return TimetableLoader::load($good, $code);
+            });
         } catch (Throwable $e) {
             report($e);
             abort(500, 'Import failed and was rolled back: '.$e->getMessage());
         }
+        if ($replace) {
+            Log::info('Timetable replaced', ['department' => $code, ...$removed, 'by' => $request->user()->id]);
+        }
 
         return response()->json([
             ...$report,
+            ...$removed,
             'entries_created' => $summary->entriesCreated,
             'entries_skipped_existing' => $summary->entriesSkippedExisting,
             'sections_created' => $summary->sectionsCreated,
@@ -162,5 +191,11 @@ class TimetableController extends Controller
             'teachers_created' => $summary->teachersCreated,
             'rooms_created' => $summary->roomsCreated,
         ]);
+    }
+
+    /** The classes of every section of the department (none when it doesn't exist yet). */
+    private static function departmentEntries(int|string|null $departmentId): Builder
+    {
+        return TimetableEntry::whereIn('section_id', Section::select('id')->where('department_id', (int) ($departmentId ?? 0)));
     }
 }

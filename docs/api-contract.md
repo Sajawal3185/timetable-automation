@@ -145,7 +145,10 @@ A row adds what is missing and updates what is there; an **empty cell never clea
 | Method | URL | Who | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/timetable` | any user | query: `section_id`, `teacher_id`, `room_id`, `course_id`, `department_id`, `day`, `skip`, `limit`. A student gets their own section's classes only (the other filters apply inside it): another section is `403`, no section gives `[]` |
-| POST | `/api/timetable/import` | hod, coordinator (own department), admin | multipart form: `department_code` (SE/AI/CS/IT; `403` "You can only upload your own department's timetable"), `dry_run` (missing or blank means `true`), `429` as for the department lists, `file` (.xlsx/.csv, max 10 MB; the PHP backend also takes .xls and .pdf) |
+| POST | `/api/timetable/import` | hod, coordinator (own department), admin | multipart form: `department_code` (SE/AI/CS/IT; `403` "You can only upload your own department's timetable"), `dry_run` (missing or blank means `true`), `replace` *(PHP only)*, `429` as for the department lists, `file` (.xlsx/.csv, max 10 MB; the PHP backend also takes .xls and .pdf) |
+| POST | `/api/timetable` *(PHP only)* | hod, coordinator (own department), admin | add one class. body: `section_id`, `course_id`, `day_of_week`, `start_time`, `end_time` (all required; `"9:50"` or `"09:50:00"`), `teacher_id`, `room_id` (or `null`), `group_label` (max 20). `201` with the entry object. See *Changing one class* below |
+| PUT | `/api/timetable/{id}` *(PHP only)* | same | change a class: any of the fields above; only the ones sent change. `200` with the entry object |
+| DELETE | `/api/timetable/{id}` *(PHP only)* | same | remove a class, and the swap requests about it. `204` |
 
 Entry object: `{id, section_id, course_id, teacher_id, room_id, day_of_week, start_time, end_time}`.
 
@@ -160,13 +163,18 @@ Import response (`dry_run=true` saves nothing):
   "preview": [{"section": "BSSE-4A", "day": "Monday", "start_time": "08:30", "end_time": "10:00",
                "course_code": "SE301", "course_title": "Software Design", "teacher": "Dr. Ahmed Raza", "room": "R-12"}],
   "entries_created": 0, "entries_skipped_existing": 0, "sections_created": 0,
-  "courses_created": 0, "teachers_created": 0, "rooms_created": []
+  "courses_created": 0, "teachers_created": 0, "rooms_created": [],
+  "replace": false, "entries_to_remove": 0, "entries_removed": 0, "swaps_removed": 0
 }
 ```
 
 `level: "error"` rows are skipped; `"warning"` rows are kept. `rooms_created` lists rooms invented by the import: their capacity is **unknown (`null`)**, so set it with `PUT /api/rooms/{id}`. Re-importing the same file is safe (identical entries are skipped).
 
 PDF (PHP backend): each page is one sheet. It must be a PDF saved from Excel or Word (a scanned picture is refused with 400). The section comes from a title above the table (`Section: BSSE-4A`, or a line that is just `BSSE-4A`); without one the classes go into section `Page N` and a warning says so. Always run with `dry_run=true` first and check `preview`.
+
+**Replacing the department's timetable** *(PHP)*: `replace=true` (also `1`, `on`, `yes`) removes every class of the department's sections, and the swap requests about them, before the file is loaded, in the same transaction: a class that moved in the new version isn't left in its old slot too. If the load fails, nothing is removed. A file with no valid rows removes nothing. Other departments are never touched. The response adds `replace`, `entries_to_remove` (the dry run's count of classes that would go), `entries_removed` and `swaps_removed`. Without `replace` the import only adds, as before.
+
+**Changing one class** *(PHP)*: the Department Timetable page. Only the department's HOD or coordinator, or an admin, can change a class; moving one into another department's section needs that department too (`403` "You can only change your own department's timetable"). A save is checked against every class and scheduled makeup: a teacher, room or section in two places at once is `409` with the class in the way, e.g. `"Mr. Abbas Amir already teaches DLD for BSSE - B35 V-B-Mor on Tuesday 10:45-11:35."` (`" is already used by "` for a room, `" already has "` for a section, `" (a makeup class)"` after a makeup). Two groups of one section (different `group_label`) at once are not a clash. `422`: `"Section not found"`, `"Course not found"`, `"Teacher not found"`, `"Room not found"`, `"Unrecognised day: 'Funday'"`, `"The end time must be after the start time, both within the day."`; `404` `"Class not found"`. The class's teacher (before and after) and the students of its section are notified (`schedule_changed`: "Class added to the timetable: …", "Timetable changed: … (was …)", "Class removed from the timetable: …"). There is one database, so the Archive's My Timetable shows the change at once.
 
 ## 8. Exam repository (`exams.py`)
 
