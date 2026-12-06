@@ -3,7 +3,19 @@
 | File | What it covers |
 |---|---|
 | `demo.postman_collection.json` | The 5-minute demo (release plan, Part 8), top to bottom, with a test on every request. Use it as the smoke test after every deploy. |
-| `portal.postman_collection.json` | Portal endpoints: rooms, exam papers, lecture materials, GPA, software, events. |
+| `portal.postman_collection.json` | Portal endpoints: rooms, exam papers, lecture materials, GPA, software, events, accounts; since 3 Dec also the coordinator role and the users screen (folder 11), department lists and rooms per department (12) and teacher signup (13). |
+
+### Portal collection: what changed on 3 Dec
+
+- **4, 5, 7**: the Archive is students' and admins' only. Uploads and the software list use the admin; a teacher is refused (403) on past papers and on adding software.
+- **6**: GPA uses NUML's scale (A+ 4.00 ... D 1.00): "Calculate" checks 3.05 / 3.27, and A- is refused (422).
+- **11**: the coordinator (`crd-100302`) sees only their department's staff, a second HOD is refused (409), a student is not theirs (404); the admin finds a student by roll number (`?search=`); nobody is made admin through the API (400).
+- **12**: the coordinator checks a sections list (`files/sections.csv`, dry run, nothing saved); a teacher is refused; SE's rooms are its own and the shared ones; empty rooms at 07:00 means the morning.
+- **13**: teacher signup with a NUML email (202) and another domain refused (400). It **sends a code email**, so `run-newman.ps1` runs it only with `-WithSignup`, and only against a local backend (`EMAIL_PROVIDER=console`).
+
+Run the PHP backend's demo seed first (`php artisan demo:seed --reset`): folder 11 needs its coordinator.
+
+**Local or staging only, never production.** `demo:seed --reset` wipes the database (it refuses FastAPI's), folder 11 needs the seeded coordinator and tries to make an admin (`pm-admin-try`, refused with 400), and folder 13 signs up a made-up teacher. `run-newman.ps1` refuses `-WithSignup` unless `-BaseUrl` is `localhost` or `127.0.0.1`. The made-up accounts get a random password each run (`madeUpPassword`, set by the collection's pre-request script), so the file holds no fixed password.
 
 ## Run the demo collection
 

@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Timetable Automation - portal endpoints (rooms, timetable, swaps, exams, materials, GPA, software, events, accounts)",
+    "name": "Timetable Automation - portal endpoints (rooms, timetable, swaps, exams, materials, GPA, software, events, accounts, coordinators, department lists, signup)",
     "description": "Every request has tests, and the collection logs in by itself.\n\nBefore every run: reset the seed on the target (`SEED_PASSWORD=... python -m scripts.seed --reset` for FastAPI, the seeder for PHP).\nSet `base_url` (FastAPI or PHP) and `password` (= SEED_PASSWORD, as Current value only, so it is never exported). Run from the repository root, so the file paths resolve:\n\n  powershell docs/postman/run-newman.ps1 -BaseUrl <url> -Password <seed password>\n\nFolder 10 changes the data and is skipped unless asked for.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -796,7 +796,7 @@
       "name": "4. Exam repository",
       "item": [
         {
-          "name": "Upload paper (teacher/HOD/admin)",
+          "name": "Upload paper (admin: public at once)",
           "request": {
             "method": "POST",
             "header": [],
@@ -865,6 +865,35 @@
                   "    pm.expect(p.exam_type).to.eql(\"midterm\");",
                   "});",
                   "pm.collectionVariables.set(\"paperId\", p.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Teacher: past papers are closed (403)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/exam-papers",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{teacherToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"a teacher has no Archive access\", () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -1188,6 +1217,49 @@
           ]
         },
         {
+          "name": "A grade NUML doesn't use is refused (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/gpa/calculate",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"terms\": [\n    {\n      \"term\": \"Fall 2025\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A-\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"A- is not on NUML's scale\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Calculate (nothing saved)",
           "request": {
             "method": "POST",
@@ -1210,7 +1282,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"terms\": [\n    {\n      \"term\": \"Fall 2025\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A\",\n          \"course_code\": \"CS101\"\n        },\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"B+\"\n        },\n        {\n          \"credit_hours\": 4,\n          \"grade\": \"C\"\n        }\n      ]\n    },\n    {\n      \"term\": \"Spring 2026\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A-\"\n        }\n      ]\n    }\n  ],\n  \"repeat_policy\": \"all\"\n}",
+              "raw": "{\n  \"terms\": [\n    {\n      \"term\": \"Fall 2025\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A\",\n          \"course_code\": \"CS101\"\n        },\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"B+\"\n        },\n        {\n          \"credit_hours\": 4,\n          \"grade\": \"C\"\n        }\n      ]\n    },\n    {\n      \"term\": \"Spring 2026\",\n      \"courses\": [\n        {\n          \"credit_hours\": 3,\n          \"grade\": \"A+\"\n        }\n      ]\n    }\n  ],\n  \"repeat_policy\": \"all\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1225,7 +1297,12 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"answer is an object\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+                  "const r = pm.response.json();",
+                  "// NUML scale: A 4.00, B+ 3.50, C 2.00, A+ 4.00 -> Fall (12 + 10.5 + 8) / 10 = 3.05, CGPA 42.5 / 13 = 3.27",
+                  "pm.test(\"NUML's grading scale\", () => {",
+                  "    pm.expect(r.terms[0].gpa).to.eql(3.05);",
+                  "    pm.expect(r.cgpa).to.eql(3.27);",
+                  "});"
                 ]
               }
             }
@@ -1420,7 +1497,7 @@
       "name": "7. Software directory",
       "item": [
         {
-          "name": "Add software",
+          "name": "Teacher: can't add software (403)",
           "request": {
             "method": "POST",
             "header": [
@@ -1442,7 +1519,50 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Visual Studio Code\",\n  \"category\": \"IDE\",\n  \"download_url\": \"https://code.visualstudio.com\",\n  \"instructions\": \"Install with the default options.\",\n  \"course_id\": {{courseId}}\n}",
+              "raw": "{\n  \"name\": \"Not allowed\",\n  \"download_url\": \"https://example.org\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"admins keep the list\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add software",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/software-resources",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Visual Studio Code\",\n  \"category\": \"IDE\",\n  \"download_url\": \"https://code.visualstudio.com\",\n  \"instructions\": \"Install with the default options.\",\n  \"course_id\": {{courseId}},\n  \"courses\": \"Visual Programming, Web Engineering\",\n  \"platforms\": \"Windows, macOS, Linux\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1462,7 +1582,11 @@
                   "    pm.expect(s.name).to.eql(\"Visual Studio Code\");",
                   "    pm.expect(s.category).to.eql(\"IDE\");",
                   "});",
-                  "pm.collectionVariables.set(\"softwareId\", s.id);"
+                  "pm.collectionVariables.set(\"softwareId\", s.id);",
+                  "pm.test(\"courses and platforms\", () => {",
+                  "    pm.expect(pm.response.json().courses).to.eql(\"Visual Programming, Web Engineering\");",
+                  "    pm.expect(pm.response.json().platforms).to.eql(\"Windows, macOS, Linux\");",
+                  "});"
                 ]
               }
             }
@@ -1516,7 +1640,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "{{teacherToken}}",
+                  "value": "{{adminToken}}",
                   "type": "string"
                 }
               ]
@@ -1559,7 +1683,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "{{teacherToken}}",
+                  "value": "{{adminToken}}",
                   "type": "string"
                 }
               ]
@@ -1900,6 +2024,543 @@
         }
       ],
       "description": "Writes the sample timetable into the database. Run it on purpose only (run-newman.ps1 -WithImport)."
+    },
+    {
+      "name": "11. Coordinator, HOD and the users screen",
+      "item": [
+        {
+          "name": "Login as coordinator (crd-100302)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"crd-100302\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"logged in\", () => pm.response.to.have.status(200));",
+                  "const res = pm.response.json();",
+                  "pm.test(\"a coordinator\", () => pm.expect(res.user.role).to.eql(\"coordinator\"));",
+                  "pm.collectionVariables.set(\"coordinatorToken\", res.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Coordinator: my department's staff",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/users?limit=200",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{coordinatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const users = pm.response.json();",
+                  "pm.test(\"only teachers, the HOD and the coordinator\", () => users.forEach((u) => pm.expect([\"teacher\", \"hod\", \"coordinator\"]).to.include(u.role)));",
+                  "const t = users.find((u) => u.identifier === \"tr-100201\");",
+                  "pm.test(\"includes Dr. Ahmed Raza\", () => pm.expect(t).to.be.an(\"object\"));",
+                  "pm.collectionVariables.set(\"teacherUserId\", t.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Coordinator: a second HOD is refused (409)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/admin/users/{{teacherUserId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{coordinatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"hod\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"one HOD per department\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"names the HOD\", () => pm.expect(pm.response.json().detail).to.include(\"already has a HOD\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin: find a student by roll number or login ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/users?role=student&search=9244330",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const users = pm.response.json();",
+                  "pm.test(\"one student found\", () => pm.expect(users.length).to.eql(1));",
+                  "pm.collectionVariables.set(\"studentUserId\", users[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Coordinator: a student is not theirs (404)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/admin/users/{{studentUserId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{coordinatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"teacher\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"outside their department's staff\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin: no admins from the API (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/users",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Nobody\",\n  \"identifier\": \"pm-admin-try\",\n  \"password\": \"{{madeUpPassword}}\",\n  \"role\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"admins come from admin:create only\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12. Department lists and rooms",
+      "item": [
+        {
+          "name": "Departments (picks SE)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/departments",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{coordinatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const se = pm.response.json().find((d) => d.code === \"SE\");",
+                  "pm.test(\"SE exists\", () => pm.expect(se).to.be.an(\"object\"));",
+                  "pm.collectionVariables.set(\"seId\", se.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Coordinator: check a sections list (dry run)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/departments/{{seId}}/import/sections",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{coordinatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "dry_run",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "docs/postman/files/sections.csv"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"a report, nothing saved\", () => { pm.expect(r.dry_run).to.eql(true); pm.expect(r.rows_read).to.eql(2); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Teacher: department lists are closed (403)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/departments/{{seId}}/import/sections",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{teacherToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "docs/postman/files/sections.csv"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HOD, coordinator or admin only\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rooms SE's classes can use",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/rooms?department_id={{seId}}&limit=500",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{coordinatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"SE's own and shared rooms only\", () => pm.response.json().forEach((r) => pm.expect([null, pm.collectionVariables.get(\"seId\")]).to.include(r.department_id)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empty rooms at 7 in the morning (24-hour times)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/rooms/empty?day=Monday&start=07:00&end=08:30",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{studentToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"07:00 is morning, not 7 PM\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "13. Teacher signup (SENDS AN EMAIL)",
+      "item": [
+        {
+          "name": "Signup options",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/auth/signup-options",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"departments to choose from\", () => pm.expect(pm.response.json().departments).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Another domain is refused (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/signup",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"someone@gmail.com\",\n  \"name\": \"Someone\",\n  \"password\": \"{{madeUpPassword}}\",\n  \"department_id\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"only NUML emails\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A teacher signs up with a NUML email (code emailed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/auth/signup",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"postman.{{$timestamp}}@numl.edu.pk\",\n  \"name\": \"Postman Teacher\",\n  \"password\": \"{{madeUpPassword}}\",\n  \"department_id\": {{seId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"202: a code is on its way\", () => pm.response.to.have.status(202));",
+                  "pm.test(\"a staff signup\", () => pm.expect(pm.response.json().kind).to.eql(\"staff\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// The made-up accounts (pm-admin-try, the signup folder) need a password; make a random one per run",
+          "// instead of keeping a fixed string in the file. 19 characters: past the 12 an admin would need.",
+          "if (!pm.collectionVariables.get('madeUpPassword')) {",
+          "  pm.collectionVariables.set('madeUpPassword', 'pm-' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join(''));",
+          "}"
+        ]
+      }
     }
   ],
   "variable": [
@@ -2030,6 +2691,31 @@
     },
     {
       "key": "newIdentifier",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "coordinatorToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "seId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "teacherUserId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "studentUserId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "madeUpPassword",
       "value": "",
       "type": "string"
     }
