@@ -195,6 +195,27 @@ class AuthApiTest extends TestCase
         $this->postJson('/api/auth/users', $this->newStaff())->assertStatus(401);
     }
 
+    /** One rule for every way an admin password is set (Security::minPassword, review of #132). */
+    /** "Admin" would get minPassword's 8, so it must never make an account (review of #132). */
+    public function test_a_role_in_other_case_is_refused_not_made_with_8_characters(): void
+    {
+        $this->loginAs('a-root');
+        foreach (['Admin', 'ADMIN', 'Teacher'] as $role) {
+            $this->postJson('/api/auth/users', $this->newStaff(['identifier' => 't-'.strtolower($role), 'role' => $role, 'password' => 'eight-ch']))
+                ->assertStatus(400);
+        }
+        $this->assertFalse(User::whereIn('identifier', ['t-admin', 't-teacher'])->exists(), 'no account was made');
+    }
+
+    public function test_a_new_admin_needs_12_characters_everyone_else_8(): void
+    {
+        $this->loginAs('a-root')->postJson('/api/auth/users', $this->newStaff(['role' => 'admin', 'password' => 'eleven-char']))
+            ->assertStatus(422)->assertJsonPath('detail.0.msg', 'The password field must be at least 12 characters.');
+        $this->postJson('/api/auth/users', $this->newStaff(['role' => 'teacher', 'password' => 'eight-ch']))->assertStatus(201);
+        $this->postJson('/api/auth/users', $this->newStaff(['identifier' => 'a-new', 'role' => 'admin', 'password' => 'twelve-chars']))
+            ->assertStatus(201);
+    }
+
     public function test_admin_cannot_create_a_student(): void
     {
         // Students come from the roster import, never from the admin form.
