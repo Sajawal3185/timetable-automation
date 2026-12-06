@@ -65,7 +65,9 @@ final class TimetableLoader
             if (! in_array(mb_strtolower(trim($row->teacher)), self::EMPTY_NAMES, true)) {
                 $teacherKey = mb_strtolower($row->teacher);
                 if (! isset($teachers[$teacherKey])) {
-                    $teacher = self::firstByName(Teacher::query(), 'name', $row->teacher);
+                    // this department's first, then one with none, then another's: a
+                    // teacher may teach another department's sections (Teacher::bestMatch)
+                    $teacher = Teacher::bestMatch($row->teacher, $dept->id);
                     if ($teacher === null) {
                         $teacher = Teacher::create(['name' => $row->teacher, 'department_id' => $dept->id]);
                         $summary->teachersCreated++;
@@ -82,8 +84,10 @@ final class TimetableLoader
                     $room = self::firstByName(Room::query(), 'name', $row->room);
                     if ($room === null) {
                         // The file has no capacity: store NULL (unknown), never a made-up number.
-                        // The makeup solver skips such rooms until an admin sets it (PUT /api/rooms/{id}).
-                        $room = Room::create(['name' => $row->room]);
+                        // The makeup solver skips such rooms until someone sets it (PUT /api/rooms/{id}).
+                        // A new room is the importing department's, so its HOD or coordinator
+                        // can set that; an admin makes it shared if other departments use it too.
+                        $room = Room::create(['name' => $row->room, 'department_id' => $dept->id]);
                         $summary->roomsCreated[] = $row->room;
                     }
                     $rooms[$roomKey] = $room;

@@ -63,6 +63,20 @@ In the service's **Environment** tab:
 certificate's contents. Render puts it at `/etc/secrets/ca.pem`, and
 `DB_SSL_CA` makes the connection verify Aiven's certificate.
 
+**Teacher signup (cutover order).** Teacher signup is open by default: a
+`@numl.edu.pk` email makes a teacher at once, but only a coordinator or an admin
+can link a new teacher account to its teacher record. So before teachers are told
+to sign up, each department's coordinator account must exist (made by an admin,
+`PUT /api/admin/users/{id}` `{role: "coordinator"}` after #136), or the new teachers
+wait unlinked. Until then add `SIGNUP_STAFF_DOMAINS` with an **empty** value, which
+closes teacher signup; to open it, **delete the variable** (an empty one still
+counts as set and keeps it closed).
+
+**Who does it:** the admin who deploys this to production adds the empty
+`SIGNUP_STAFF_DOMAINS` on Render **before** the deploy (the new default opens
+teacher signup the moment it goes live), and deletes it once every department's
+coordinator exists.
+
 `APP_ENV=production` and `APP_DEBUG=false` are already set in the image.
 Leave them alone: with debug on, errors show file paths to anyone.
 
@@ -129,6 +143,11 @@ so it never undoes an admin's edits). After that, admins keep the list.
 **Don't run either command on production once admins have started removing
 tools:** each brings back every starting tool whose name is missing, including
 the ones an admin deleted on purpose. (`demo:seed` is for staging and demos only.)
+
+At cutover every existing room is **shared** (no department), so no HOD or
+coordinator can edit one (403, "ask an admin") until an admin gives each room
+its department (`PUT /api/rooms/{id}` `{department_id}`, or the Rooms tab on My
+Department). Do that before telling departments to manage their rooms.
 
 Close that terminal afterwards, so the next command doesn't hit staging by accident.
 
@@ -229,6 +248,13 @@ were never affected. See the contract's known trade-offs.
   `grade_records` (Aiven → the database → Backups, or
   `mysqldump ... timetable_php grade_records`): its migration moves old A-, B-
   and C- grades to B+, C+ and D+ and can't be undone.
+- File size limits, from the outside in: Cloudflare takes requests up to 100 MB
+  (free plan); Apache's default `LimitRequestBody` is 1 GB; PHP takes
+  `upload_max_filesize=25M` and `post_max_size=26M` (the `Dockerfile`); then each
+  endpoint has its own, smaller one (imports 10 MB, exam papers and lecture
+  slides as in the contract). Raise the `Dockerfile` values first if an endpoint
+  ever needs more than 25 MB. A file over PHP's limit never reaches Laravel, so
+  the answer is a plain 413 or an empty-file 400 instead of the endpoint's message.
 
 ## Uploads: Supabase Storage
 

@@ -2,8 +2,8 @@
 
 namespace App\Services\TimetableImport;
 
+use App\Exceptions\UnreadableFile;
 use App\Support\DayTime;
-use RuntimeException;
 use Smalot\PdfParser\Config;
 use Smalot\PdfParser\Parser;
 
@@ -69,7 +69,7 @@ final class PdfTableReader
         }
 
         if (! $anyText) {
-            throw new RuntimeException('the PDF has no text in it (is it a scanned picture?). Upload the Excel file, or a PDF saved from Excel or Word');
+            throw new UnreadableFile('The PDF has no text in it (is it a scanned picture?). Upload the Excel file, or a PDF saved from Excel or Word');
         }
 
         return $sheets;

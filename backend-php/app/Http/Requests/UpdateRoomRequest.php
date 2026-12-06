@@ -18,6 +18,8 @@ class UpdateRoomRequest extends FormRequest
             'name' => ['sometimes', 'required', 'string', 'min:1', 'max:50'],
             'capacity' => ['sometimes', 'nullable', new NotBlankInteger, 'integer', 'min:1', 'max:1000'],
             'building' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'room_type' => ['sometimes', 'string', 'in:lecture,lab'],
+            'department_id' => ['sometimes', 'nullable', new NotBlankInteger, 'integer'],
         ];
     }
 }
