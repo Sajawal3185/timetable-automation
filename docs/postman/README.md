@@ -15,6 +15,8 @@
 
 Run the PHP backend's demo seed first (`php artisan demo:seed --reset`): folder 11 needs its coordinator.
 
+**Local or staging only, never production.** `demo:seed --reset` wipes the database (it refuses FastAPI's), folder 11 needs the seeded coordinator and tries to make an admin (`pm-admin-try`, refused with 400), and folder 13 signs up a made-up teacher. `run-newman.ps1` refuses `-WithSignup` unless `-BaseUrl` is `localhost` or `127.0.0.1`. The made-up accounts get a random password each run (`madeUpPassword`, set by the collection's pre-request script), so the file holds no fixed password.
+
 ## Run the demo collection
 
 1. Put the database back to its starting state. From `backend/`:

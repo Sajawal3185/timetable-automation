@@ -2243,7 +2243,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Nobody\",\n  \"identifier\": \"pm-admin-try\",\n  \"password\": \"long-enough-1\",\n  \"role\": \"admin\"\n}",
+              "raw": "{\n  \"name\": \"Nobody\",\n  \"identifier\": \"pm-admin-try\",\n  \"password\": \"{{madeUpPassword}}\",\n  \"role\": \"admin\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2488,7 +2488,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"someone@gmail.com\",\n  \"name\": \"Someone\",\n  \"password\": \"long-enough-1\",\n  \"department_id\": 1\n}",
+              "raw": "{\n  \"email\": \"someone@gmail.com\",\n  \"name\": \"Someone\",\n  \"password\": \"{{madeUpPassword}}\",\n  \"department_id\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2524,7 +2524,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"postman.{{$timestamp}}@numl.edu.pk\",\n  \"name\": \"Postman Teacher\",\n  \"password\": \"long-enough-1\",\n  \"department_id\": {{seId}}\n}",
+              "raw": "{\n  \"email\": \"postman.{{$timestamp}}@numl.edu.pk\",\n  \"name\": \"Postman Teacher\",\n  \"password\": \"{{madeUpPassword}}\",\n  \"department_id\": {{seId}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2546,6 +2546,21 @@
           ]
         }
       ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// The made-up accounts (pm-admin-try, the signup folder) need a password; make a random one per run",
+          "// instead of keeping a fixed string in the file. 19 characters: past the 12 an admin would need.",
+          "if (!pm.collectionVariables.get('madeUpPassword')) {",
+          "  pm.collectionVariables.set('madeUpPassword', 'pm-' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join(''));",
+          "}"
+        ]
+      }
     }
   ],
   "variable": [
@@ -2696,6 +2711,11 @@
     },
     {
       "key": "studentUserId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "madeUpPassword",
       "value": "",
       "type": "string"
     }
