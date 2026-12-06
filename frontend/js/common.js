@@ -137,6 +137,7 @@
 
   function logout() {
     const target = loginPage();   // before the user is forgotten
+    if (window.NUMLBell) window.NUMLBell.stop();   // no count requests while the login page loads
     clearSession();
     window.location.href = target;
   }
