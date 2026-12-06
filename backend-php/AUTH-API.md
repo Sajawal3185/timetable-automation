@@ -66,6 +66,26 @@ Needs a token (any role). The frontend calls it on page refresh.
 | 200 | `{UserOut}` |
 | 401 | `{"detail": "Not authenticated"}` (no token), `"Invalid or expired token"`, or `"User not found or inactive"`. Every 401 has a `WWW-Authenticate: Bearer` header. |
 
+## PUT /api/auth/me/section
+
+Students only. Moves the student to another section, for when the one picked at
+signup is wrong or was replaced by the department's real timetable. Any section:
+the student's `department_id` becomes the section's, as at signup.
+
+```json
+{"section_id": 16}
+```
+
+| Status | Body |
+|---|---|
+| 200 | `{UserOut}` with the new `section_id` and `department_id` |
+| 401 | as above |
+| 403 | not a student |
+| 422 | `section_id` missing or not a number, or `{"detail": "That section no longer exists. Reload and choose again."}` |
+
+An admin can do the same for any student with `section_id` in
+`PUT /api/admin/users/{id}` (`null` clears it).
+
 ## POST /api/auth/users
 
 Admins only. Creates a teacher, HOD or coordinator account. Students come from

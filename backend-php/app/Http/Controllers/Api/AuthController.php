@@ -8,7 +8,9 @@ use App\Http\Requests\CreateUserRequest;
 use App\Http\Requests\LoginRequest;
 use App\Http\Resources\UserResource;
 use App\Models\Department;
+use App\Models\Section;
 use App\Models\User;
+use App\Rules\NotBlankInteger;
 use App\Services\RoleChange;
 use App\Services\Security;
 use App\Support\Identifiers;
@@ -16,6 +18,7 @@ use App\Support\Roles;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 /**
  * /api/auth: login, activate, me, users. Port of backend/app/routers/auth.py.
@@ -92,6 +95,24 @@ class AuthController extends Controller
     public function me(Request $request): UserResource
     {
         return new UserResource($request->user());
+    }
+
+    /**
+     * A student moves to another section: the one picked at signup may be wrong,
+     * or gone (sections are replaced when a department uploads its real
+     * timetable). Any section; the student's department becomes the section's,
+     * as at signup, where the two must match. Returns the user, like /me.
+     */
+    public function setSection(Request $request): UserResource
+    {
+        $data = $request->validate(['section_id' => ['required', new NotBlankInteger, 'integer']]);
+        $section = Section::find($data['section_id']) ?? abort(422, 'That section no longer exists. Reload and choose again.');
+
+        $user = $request->user();
+        $user->forceFill(['section_id' => $section->id, 'department_id' => $section->department_id])->save();
+        Log::info('Section changed by the student', ['user_id' => $user->id, 'section_id' => $section->id]);
+
+        return new UserResource($user);
     }
 
     /** Admin creates a teacher, HOD or coordinator account (one HOD and one coordinator per department). */

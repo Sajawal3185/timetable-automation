@@ -58,6 +58,8 @@ Route::prefix('auth')->controller(AuthController::class)->group(function () {
     Route::post('/activate', 'activate')->middleware('throttle:auth');
     Route::get('/me', 'me')->middleware('jwt');
     Route::post('/users', 'createUser')->middleware('role:admin');
+    // A student picks another section (their timetable is their section's week).
+    Route::put('/me/section', 'setSection')->middleware('role:'.Roles::STUDENT);
 });
 
 // --- department lists from a file (new in PHP) --------------------------------
