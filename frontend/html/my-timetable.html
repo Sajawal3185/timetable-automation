@@ -21,6 +21,14 @@
   <main class="page-body">
     <p class="form-msg" id="ttMsg" role="alert"></p>
 
+    <!-- The section picked at signup can be wrong, or replaced by the department's real timetable -->
+    <form class="upload-box tt-section" id="ttSectionForm" hidden novalidate>
+      <label for="ttSection">Your section</label>
+      <select id="ttSection"></select>
+      <button type="submit" class="btn solid" id="ttSectionSave" disabled>Change section</button>
+      <p class="form-msg" id="ttSectionMsg" role="status"></p>
+    </form>
+
     <section class="tt-today" id="ttToday" hidden>
       <h2>Today</h2>
       <div class="tt-today-list" id="ttTodayList"></div>

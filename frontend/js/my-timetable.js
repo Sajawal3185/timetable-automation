@@ -11,6 +11,10 @@
      GET /api/makeup?section_id=<id>          -> makeup classes (the API returns "scheduled" ones only)
      GET /api/courses, /api/rooms, /api/sections, /api/teachers -> names (the
          timetable answers with ids only, as tt-layout.js loadNames does)
+     GET /api/departments                     -> the section picker's groups
+     PUT /api/auth/me/section {section_id}    -> "Your section": the one picked at
+         signup can be wrong, or a demo section the department's real timetable
+         replaced. Any section; the backend moves the student to its department.
 
    Makeups dated in THIS week (Monday to Sunday, including days already gone)
    go into the week grid; later ones are listed under "Upcoming makeups";
@@ -87,6 +91,67 @@
     summary.appendChild(a);
   }
 
+  /* "Your section": every section, grouped by department, the student's own
+     chosen. Saving reloads the page, which then shows the new section's week.
+     If the lists can't load, the picker stays hidden and the week still shows. */
+  async function sectionPicker(current) {
+    const form = $("ttSectionForm"), select = $("ttSection"), save = $("ttSectionSave"), note = $("ttSectionMsg");
+    let list, depts;
+    try {
+      [list, depts] = await Promise.all([NUML.api("/api/sections"), NUML.api("/api/departments").catch(() => [])]);
+    } catch (err) {
+      return;
+    }
+    if (!Array.isArray(list) || !list.length) return;
+    const deptName = new Map((Array.isArray(depts) ? depts : []).map((d) => [d.id, d.name]));
+    const option = (value, text) => { const o = el("option", null, text); o.value = value; return o; };
+
+    select.replaceChildren();
+    if (current == null || !list.some((s) => s.id === current)) select.appendChild(option("", "Choose your section"));
+    const groups = new Map();   // department -> its sections, in the API's order (by name)
+    list.forEach((s) => {
+      if (!groups.has(s.department_id)) groups.set(s.department_id, []);
+      groups.get(s.department_id).push(s);
+    });
+    [...groups.keys()]
+      .sort((a, b) => String(deptName.get(a) || "").localeCompare(String(deptName.get(b) || "")))
+      .forEach((id) => {
+        const group = el("optgroup");
+        group.label = deptName.get(id) || "Department #" + id;
+        groups.get(id).forEach((s) => group.appendChild(option(String(s.id), s.name)));
+        select.appendChild(group);
+      });
+    select.value = current != null && list.some((s) => s.id === current) ? String(current) : "";
+
+    const changed = () => select.value !== "" && Number(select.value) !== current;
+    select.addEventListener("change", () => {
+      save.disabled = !changed();
+      note.textContent = "";
+      note.className = "form-msg";
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!changed()) return;
+      const name = select.options[select.selectedIndex].textContent;
+      save.disabled = select.disabled = true;
+      note.className = "form-msg";
+      note.textContent = "Saving…";
+      try {
+        NUML.setUser(await NUML.api("/api/auth/me/section", { method: "PUT", body: { section_id: Number(select.value) } }));
+      } catch (err) {
+        select.disabled = false;
+        save.disabled = !changed();
+        note.className = "form-msg error";
+        note.textContent = "Not changed: " + err.message;
+        return;
+      }
+      note.className = "form-msg ok";
+      note.textContent = "Your section is now " + name + ". Loading its week…";
+      window.location.reload();
+    });
+    form.hidden = false;
+  }
+
   const user = NUML.getUser();
   if (user && user.role !== "student") {
     staffOnly();
@@ -106,8 +171,9 @@
     staffOnly();
     return;
   }
+  sectionPicker(me.section_id);   // on its own: the week loads meanwhile
   if (me.section_id == null) {
-    fail("No timetable to show.", "Your account has no section yet. Ask an admin to set it.");
+    fail("No timetable to show.", "Your account has no section yet. Choose it below.");
     return;
   }
 

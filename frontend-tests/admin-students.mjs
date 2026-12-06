@@ -121,4 +121,35 @@ console.log("2. Linked from the admin dashboard; students kept off");
   check(rows(s.d).length === 0 && text(s.d, "stMsg") === "", "a student gets nothing (sent away)");
 }
 
+console.log("3. An admin moves a student to another section (6 Dec: students were stuck in the demo section)");
+{
+  const { d, errors } = await open("admin-students.html", admin, { wait: 1500 });
+  await until(() => rows(d).length >= 3);
+  const sectionSelect = () => rowOf(d, "Fatima Noor").querySelector("select");
+  const picked = () => sectionSelect().options[sectionSelect().selectedIndex].textContent;
+  check(sectionSelect() && picked() === "BSSE-5B", "her row shows her section, BSSE-5B: " + (sectionSelect() && picked()));
+  check([...sectionSelect().querySelectorAll("optgroup")].map((g) => g.label).join() === "Computer Science,Software Engineering",
+    "  sections grouped by department");
+
+  buttonIn(rowOf(d, "Fatima Noor"), "Save section").click();
+  check(/already in that section/.test(text(d, "stMsg")), "Save section on the same section changes nothing: " + text(d, "stMsg"));
+
+  const bscs = [...sectionSelect().options].find((o) => o.textContent === "BSCS-3A");
+  sectionSelect().value = bscs.value;
+  buttonIn(rowOf(d, "Fatima Noor"), "Save section").click();
+  await until(() => /now in BSCS-3A/.test(text(d, "stMsg")));
+  check(text(d, "stMsg") === "Fatima Noor is now in BSCS-3A.", "says so: " + text(d, "stMsg"));
+  const fatima = await userBy(admin.token, "fatima");
+  check(fatima.section_id === Number(bscs.value) && fatima.department_id !== null, "the server moved her, and her department with it");
+  check(picked() === "BSCS-3A", "the refreshed row shows the new section");
+
+  // and back, so the other scripts' seed stays as it was
+  const back = [...sectionSelect().options].find((o) => o.textContent === "BSSE-5B");
+  sectionSelect().value = back.value;
+  buttonIn(rowOf(d, "Fatima Noor"), "Save section").click();
+  await until(() => /now in BSSE-5B/.test(text(d, "stMsg")));
+  check((await userBy(admin.token, "fatima")).section_id === Number(back.value), "moved back to BSSE-5B");
+  check(errors.length === 0, "no page errors " + errors.join("; "));
+}
+
 done();

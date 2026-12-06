@@ -203,7 +203,73 @@ console.log("5. A student can read their own section's timetable, not change it 
     "/api/teachers gives a student only id, name, department_id: " + Object.keys(teachers[0] || {}).join(","));
 }
 
-console.log("6. Mock mode says it needs the backend");
+console.log("6. A student changes their section (6 Dec: every student was stuck in the demo section)");
+{
+  const until = async (fn, ms = 4000) => {
+    for (let t = 0; t < ms && !fn(); t += 100) await new Promise((r) => setTimeout(r, 100));
+    return fn();
+  };
+  const { w, d } = await open("my-timetable.html", "cs-9255101", { wait: 2500 });
+  const sel = $(d, "ttSection");
+  const picked = () => sel.options[sel.selectedIndex].textContent;
+  check(!$(d, "ttSectionForm").hidden && picked() === "BSCS-3A", "the picker shows, on their section: " + picked());
+  check([...sel.querySelectorAll("optgroup")].map((g) => g.label).join() === "Computer Science,Software Engineering",
+    "  every section, grouped by department");
+  check($(d, "ttSectionSave").disabled, "  Change section is off until another section is chosen");
+
+  const target = [...sel.options].find((o) => o.textContent === "BSSE-5B");
+  sel.value = target.value;
+  sel.dispatchEvent(new w.Event("change"));
+  check(!$(d, "ttSectionSave").disabled, "choosing another one turns it on");
+  $(d, "ttSectionForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await until(() => /now BSSE-5B/.test($(d, "ttSectionMsg").textContent));
+  check(/^Your section is now BSSE-5B\. Loading its week…$/.test($(d, "ttSectionMsg").textContent), "saved: " + $(d, "ttSectionMsg").textContent);
+  const after = await login("cs-9255101");
+  check(after.me.section_id === Number(target.value), "the server moved them (and /api/auth/me says so)");
+  const again = await open("my-timetable.html", "cs-9255101", { wait: 2500 });
+  check(/^BSSE-5B: 5 weekly classes/.test($(again.d, "ttSummary").textContent), "the page now shows BSSE-5B's week: " + $(again.d, "ttSummary").textContent);
+}
+
+console.log("6b. A refused change says so and leaves the picker usable");
+{
+  const { w, d, errors } = await open("my-timetable.html", "cs-9255101", { wait: 2500, setup(w) {
+    const real = w.fetch;
+    w.fetch = (u, o) => /\/api\/auth\/me\/section$/.test(String(u))
+      ? Promise.resolve(new Response(JSON.stringify({ detail: "That section no longer exists. Reload and choose again." }),
+        { status: 422, headers: { "Content-Type": "application/json" } }))
+      : real(u, o);
+  } });
+  const sel = $(d, "ttSection");
+  sel.value = [...sel.options].find((o) => o.textContent === "BSCS-3A").value;
+  sel.dispatchEvent(new w.Event("change"));
+  $(d, "ttSectionForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await new Promise((r) => setTimeout(r, 800));
+  check($(d, "ttSectionMsg").textContent === "Not changed: That section no longer exists. Reload and choose again.",
+    "the reason shows: " + $(d, "ttSectionMsg").textContent);
+  check(!sel.disabled && !$(d, "ttSectionSave").disabled, "  and the picker can be used again");
+  check(errors.length === 0, "no page errors " + errors.join("; "));
+}
+
+console.log("6c. A student with no section is asked to choose one");
+{
+  const admin = await login("adm-100001");
+  const student = await login("cs-9255101");
+  const put = (body) => fetch(API + "/api/admin/users/" + student.me.id, { method: "PUT",
+    headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: "Bearer " + admin.token }, body: JSON.stringify(body) });
+  check((await put({ section_id: null })).status === 200, "an admin cleared their section");
+  const { w, d } = await open("my-timetable.html", student, { wait: 2500 });
+  check(/Choose it below/.test($(d, "ttMsg").textContent) && !d.querySelector(".tt-class"), "no week; they're told to choose: " + $(d, "ttMsg").textContent);
+  const sel = $(d, "ttSection");
+  check(sel.value === "" && sel.options[0].textContent === "Choose your section" && $(d, "ttSectionSave").disabled,
+    "  the picker starts on \"Choose your section\"");
+  sel.value = [...sel.options].find((o) => o.textContent === "BSCS-3A").value;   // back where the seed had them
+  sel.dispatchEvent(new w.Event("change"));
+  $(d, "ttSectionForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await new Promise((r) => setTimeout(r, 1500));
+  check((await login("cs-9255101")).me.section_id === Number(sel.value), "chosen and saved");
+}
+
+console.log("7. Mock mode says it needs the backend");
 {
   const { d } = await open("my-timetable.html", "se-9244330", { mock: true, wait: 800 });
   check(/Demo mode/.test($(d, "ttSummary").textContent) && !d.querySelector(".tt-class"), "demo-mode notice, no classes");
