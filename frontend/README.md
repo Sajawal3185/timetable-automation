@@ -34,6 +34,7 @@ The Archive is for students and run by the admins.
 | `signup.html` | students | NUML student email only, code by email; the server refuses the rest |
 | `forgot-password.html` | students; admins with `?for=admin` | code to the account's email; `?for=admin` leads back to the admin login |
 | `my-timetable.html` | students | their section's week and makeup classes, with the same login (no second login); staff and admins are pointed to the Timetable app |
+| `admin-students.html` | admins | find a student (name, email, login ID or roll number); correct or free a roll number (signup tells a student whose roll number is taken to ask an admin); set a password for an account with no email |
 
 Both login pages call the same `POST /api/auth/login` and check the role the
 server returns; a wrong-side login's token is thrown away. The role comes from

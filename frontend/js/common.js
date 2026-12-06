@@ -30,6 +30,7 @@
     resources: "tools-resources.html",
     gpa: "gpacal.html",
     review: "review-uploads.html",
+    students: "admin-students.html",
     myTimetable: "my-timetable.html",
     timetableLogin: "timetable/timetable-login.html"   // the Timetable app (staff); relative to html/
   };
@@ -38,7 +39,7 @@
   const PUBLIC_PAGES = [PAGES.home, PAGES.login, PAGES.adminLogin, PAGES.signup, PAGES.forgot];
 
   /* Admin-only pages: logged out there, you go to the ADMIN login. */
-  const ADMIN_PAGES = [PAGES.adminDashboard, PAGES.review];
+  const ADMIN_PAGES = [PAGES.adminDashboard, PAGES.review, PAGES.students];
 
   /* Links shown in the nav bar / dashboard quick-links, in this order. */
   const NAV_ITEMS = [
@@ -200,10 +201,12 @@
 
     // Admins also review student uploads (the backend checks the role).
     // "My Timetable" is a student's section: only students see it (staff and
-    // admins have the Timetable app). Admins also get "Review Uploads".
+    // admins have the Timetable app). Admins also get "Review Uploads" and "Students".
     const viewer = getUser();
     const forThem = NAV_ITEMS.filter((i) => !i.studentsOnly || (viewer && viewer.role === "student"));
-    const items = isAdmin(viewer) ? [...forThem, { href: PAGES.review, label: "Review Uploads" }] : forThem;
+    const items = isAdmin(viewer)
+      ? [...forThem, { href: PAGES.review, label: "Review Uploads" }, { href: PAGES.students, label: "Students" }]
+      : forThem;
     items.forEach((item) => {
       const a = document.createElement("a");
       a.href = item.href;
