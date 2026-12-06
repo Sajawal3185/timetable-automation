@@ -57,7 +57,11 @@ New formats are one line in `config/timetable.php` (`signup.student_patterns`). 
 | POST | `/api/auth/verify-email` | `{email, code}` | `200 {token, user}`, like login | `400` wrong code, the signup expired, or a newer code replaced it meanwhile, `409` the email or roll number got an account meanwhile, `429` too many tries, `503` the database stayed busy (a deadlock 3 times running; nothing was saved, the same code works again) |
 | POST | `/api/auth/resend-code` | `{email}` | `202` | `400` no open signup, `429` within a minute, the email is locked, or another resend for it is being sent at the same moment |
 | POST | `/api/auth/forgot-password` | `{identifier}` (ID or email) | always `202 {detail}`, so it can't reveal which accounts exist | `429` only from the per-address limit |
-| POST | `/api/auth/reset-password` | `{identifier, code, new_password}` | `200 {detail}`; every older token stops working | `400` wrong code, a newer code replaced it meanwhile, or unknown account (same message), `429` too many tries |
+| POST | `/api/auth/reset-password` | `{identifier, code, new_password}` | `200 {detail}`; every older token stops working | `400` wrong code, a newer code replaced it meanwhile, or unknown account (same message), `422` an admin's new password is under 12 characters (checked only after the code, so it reveals nothing; the code still works), `429` too many tries |
+
+**Admin passwords are 12 characters at least, everyone else's 8** (`Security::minPassword`, one place). That covers every way an admin password is set: `POST /api/auth/users` with `role: admin`, reset-password, `admin:create` and `admin:reset-password`. `PUT /api/admin/users/{id}` never sets an admin's password, and there is no change-password endpoint. **Not covered:** making an existing account an admin (`PUT /api/admin/users/{id}` `{role: "admin"}`) keeps its old password, which may be 8 to 11 characters; a hash can't be measured. Whoever is promoted should set a new one with Forgot password.
+
+**Known trade-off (admins):** the login limit of 30 tries a minute per account counts tries from any address, so someone who knows an admin's email can keep that admin throttled out by sending wrong passwords from 3 or more addresses (each address alone stops at 10 a minute, and a refused try doesn't count towards the account). `admin:reset-password` doesn't end it, because the limit counts tries, not passwords. Restarting the service on Render clears the counters (they are in its file cache), and the other admins are never affected (DEPLOY.md).
 
 User object: `{id, name, role, identifier, department_id, section_id, teacher_id}`. `department_id`, `section_id` and `teacher_id` are `null` when they do not apply; `teacher_id` is the `Teacher` row linked to this account, used to load a teacher's own timetable.
 
@@ -157,9 +161,9 @@ PDF (PHP backend): each page is one sheet. It must be a PDF saved from Excel or 
 | GET | `/api/exam-papers` | any user | query: `course_id`, `term`, `exam_type`, `year`, `q`, `skip`, `limit`; *(PHP)* `mine=true`, `status` (see below). Approved papers only by default |
 | GET | `/api/exam-papers/{id}` | any user | |
 | GET | `/api/exam-papers/{id}/download` | any user | returns the file as an attachment |
-| DELETE | `/api/exam-papers/{id}` | uploader, hod, admin | 204. *(PHP)* A pending or rejected paper is a `404` for anyone who can't see it (section 8) |
-| POST | `/api/exam-papers/{id}/approve` | hod of the course's department, admin *(PHP)* | optional body `{instructor_name?}` (max 100) to correct the name a student typed. Makes a pending or rejected paper public. `404` first, then `422`; `403` another department's HOD, `409` already approved |
-| POST | `/api/exam-papers/{id}/reject` | hod of the course's department, admin *(PHP)* | body `{note?}` (max 300). `409` not pending: an approved paper can't be un-published with a reason, only deleted (on purpose: once public, people may have it already) |
+| DELETE | `/api/exam-papers/{id}` | uploader, admin *(PHP: no HOD since 1 Dec)* | 204. *(PHP)* A pending or rejected paper is a `404` for anyone who can't see it (section 8) |
+| POST | `/api/exam-papers/{id}/approve` | admin *(PHP)* | optional body `{instructor_name?}` (max 100) to correct the name a student typed. Makes a pending or rejected paper public. `404` first, then `422`; `403` not an admin, `409` already approved |
+| POST | `/api/exam-papers/{id}/reject` | admin *(PHP)* | body `{note?}` (max 300). `409` not pending: an approved paper can't be un-published with a reason, only deleted (on purpose: once public, people may have it already) |
 
 Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, original_filename, file_size, uploaded_by, created_at}`; *(PHP)* plus `status` (`pending/approved/rejected`), `review_note`, `reviewed_at`.
 
@@ -167,8 +171,8 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 
 **Student uploads and review** *(PHP backend only; exam papers and lecture materials)*:
 - Anyone logged in may upload. A **student's** upload, and a teacher's whose account is not linked to a teacher record yet, starts as `status: "pending"`. Other staff uploads are `approved` at once. Rows from before this feature are `approved`.
-- **One reviewer decides:** an admin, or the HOD of the course's department. `approve` makes it public; `reject` keeps it hidden with an optional `note`. The uploader gets a notification (`upload_approved` / `upload_rejected`, the note included). The reviewers get `upload_pending` when something is waiting (if that fails, the upload still succeeds and the error is logged). Two reviewers deciding at once: the second gets `409`.
-- **Who sees what:** lists and `by-course` show approved rows only. `?mine=true` lists your own uploads in every status (add `status=` to narrow it). `?status=pending` (or `rejected`) is the review queue, for HODs (their department's courses only) and admins; anyone else gets `403`. A pending or rejected item is a `404` for anyone except its uploader and its reviewers.
+- **One reviewer decides:** an admin. (HODs reviewed their department's uploads until 1 Dec; the Archive is now run by the admins, and HOD is a Timetable role.) `approve` makes it public; `reject` keeps it hidden with an optional `note`. The uploader gets a notification (`upload_approved` / `upload_rejected`, the note included). The reviewers get `upload_pending` when something is waiting (if that fails, the upload still succeeds and the error is logged). Two reviewers deciding at once: the second gets `409`.
+- **Who sees what:** lists and `by-course` show approved rows only. `?mine=true` lists your own uploads in every status (add `status=` to narrow it). `?status=pending` (or `rejected`) is the review queue, for admins; anyone else gets `403`. A pending or rejected item is a `404` for anyone except its uploader and its reviewers.
 - **Upload limit:** 30 uploads an hour for whoever is reviewed (students, unlinked teachers), 200 for other staff (`429` with `Retry-After`).
 - **File types for reviewed uploaders:** `.pdf .png .jpg .jpeg .docx` for papers, plus `.pptx` for lectures. Old `.doc` / `.ppt` (can carry macros), `.zip` and `.txt` are staff-only, since a reviewer has to download every file.
 
@@ -183,9 +187,9 @@ Paper object: `{id, course_id, title, term, exam_type, year, instructor_name, or
 | GET | `/api/lecture-materials/by-course/{course_id}` | any user | `{course_id, course_code, course_title, instructors: [{instructor_name, materials: [...]}]}` |
 | GET | `/api/lecture-materials/{id}` | any user | |
 | GET | `/api/lecture-materials/{id}/download` | any user | returns the file as an attachment |
-| DELETE | `/api/lecture-materials/{id}` | uploader, hod, admin | 204. *(PHP)* `404` for a hidden one, as for exam papers |
-| POST | `/api/lecture-materials/{id}/approve` | hod of the course's department, admin *(PHP)* | as for exam papers |
-| POST | `/api/lecture-materials/{id}/reject` | hod of the course's department, admin *(PHP)* | body `{note?}`, as for exam papers |
+| DELETE | `/api/lecture-materials/{id}` | uploader, admin *(PHP: no HOD since 1 Dec)* | 204. *(PHP)* `404` for a hidden one, as for exam papers |
+| POST | `/api/lecture-materials/{id}/approve` | admin *(PHP)* | as for exam papers |
+| POST | `/api/lecture-materials/{id}/reject` | admin *(PHP)* | body `{note?}`, as for exam papers |
 
 ## 10. GPA / CGPA (`gpa.py`)
 

@@ -136,12 +136,14 @@ class ExamPapersApiTest extends TestCase
 
         $this->actAs('student');
         $this->deleteJson("/api/exam-papers/$paperId")->assertForbidden()
-            ->assertExactJson(['detail' => 'Only the uploader or an admin/HOD can delete this paper']);
+            ->assertExactJson(['detail' => 'Only the uploader or an admin can delete this paper']);
         $this->actAs('teacher2');
         $this->deleteJson("/api/exam-papers/$paperId")->assertForbidden();
         $this->assertNotEmpty(Storage::disk('local')->allFiles('exam_papers'));
 
-        $this->actAs('hod');
+        $this->actAs('hod');   // the Archive is admin-run since 1 Dec
+        $this->deleteJson("/api/exam-papers/$paperId")->assertForbidden();
+        $this->actAs('admin');
         $this->deleteJson("/api/exam-papers/$paperId")->assertNoContent();
         $this->assertSame([], Storage::disk('local')->allFiles('exam_papers'));
 

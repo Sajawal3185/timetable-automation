@@ -11,10 +11,10 @@ use App\Support\Roles;
  */
 final class ArchiveAccess
 {
-    /** The uploader, or an admin/HOD (Python: uploaded_by == user.id or role_of(user) in ADMINS). */
+    /** The uploader, or an admin. (Python also let an HOD; the Archive is admin-run since 1 Dec.) */
     public static function canDelete(User $user, ?int $uploadedBy): bool
     {
         return ($uploadedBy !== null && $uploadedBy === $user->id)
-            || in_array(Roles::of($user), Roles::ADMINS, true);
+            || Roles::of($user) === Roles::ADMIN;
     }
 }

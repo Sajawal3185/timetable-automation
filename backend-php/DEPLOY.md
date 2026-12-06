@@ -132,6 +132,90 @@ have no capacity yet; set it (`PUT /api/rooms/{id}`), or makeup won't offer them
 
 Close that terminal afterwards, so the next command doesn't hit staging by accident.
 
+## Admin accounts (the 5 of us)
+
+There is no admin signup page. Each admin makes their own account, in the same
+kind of terminal as above (pointed at the right database):
+
+```
+php artisan admin:create you@gmail.com "Your Name"
+```
+
+Use a **personal** email: NUML emails are refused, they are for student
+accounts. It asks you to type the email again (a typo would send your reset
+codes to a stranger), then shows the database (driver / host / name) and asks
+**"Write to this database?"**: check it before answering yes. The password is
+asked twice at a hidden prompt and only its hash is saved; never put it in a
+command, a seeder or git. Admin passwords need **12 characters** at least (8 for
+everyone else). Run it on staging now, and again on production after the
+cutover (the databases are separate).
+
+Each of you needs that database's `DB_URL` on your own laptop. Pass it in
+person or through a password manager, never in a group chat or an email.
+It can't run on the server instead: free Render services have no Shell tab, and
+a one-off job needs a paid plan.
+
+**On Windows, use PowerShell, cmd or Windows Terminal.** The hidden prompt runs
+Symfony's `hiddeninput.exe`, which needs a real console. In Git Bash (mintty) it
+reads nothing, so the empty password is refused and nothing is saved; the
+password is never shown either way. From Git Bash, `winpty php artisan ...` works.
+
+**When your admin exists, take `DB_URL` out of your `.env` again** (comment the
+line out, as the top of `.env` shows), so no later `artisan` command on your
+laptop touches that database. **After the fifth admin is made on production,
+rotate the production database password** (Aiven → the service → Users →
+Reset password), then update `DB_URL` on Render; the five laptop copies stop
+working. The same for staging once its five admins exist.
+
+**Rotation has an owner and a deadline** (review of #132): **Sajawal Aslam**
+rotates both passwords, staging and production, on the day the fifth admin is
+made on that database, and in any case **before the production cutover**, and
+ticks the "DB password rotated" row below. Rotation happens on that date even if
+someone hasn't made their admin yet: the owner then runs `php artisan
+admin:create` for them with their personal email and a temporary password, and
+they set their own with **Forgot password** (the code goes to their email). The
+`DB_URL` is never sent to them again after rotation.
+
+Then log in once as admin and open **Review uploads** (`?status=pending`): an
+upload made before your account existed has no notification for you.
+
+| Admin | Staging | Production |
+|---|---|---|
+| 1 | [ ] | [ ] |
+| 2 | [ ] | [ ] |
+| 3 | [ ] | [ ] |
+| 4 | [ ] | [ ] |
+| 5 | [ ] | [ ] |
+| DB password rotated (Sajawal Aslam, by cutover) | [ ] | [ ] |
+
+A forgotten admin password:
+
+1. **"Forgot password?"** on the admin login page; the code goes to that
+   personal email.
+2. If the email doesn't arrive (forgot-password answers the same even when
+   sending fails), from a terminal pointed at that database:
+
+   ```
+   php artisan admin:reset-password you@gmail.com
+   ```
+
+   Same checks and hidden prompt; that admin's older sessions are logged out,
+   and an unused Forgot-password code for that email stops working.
+
+Another admin can't set it through the website: `PUT /api/admin/users/{id}`
+refuses a password for an admin or for any account with an email.
+
+Both commands write one line to the log **of the laptop they ran on**
+(`storage/logs/laravel.log`: who, never the password), not to the server's log.
+A database audit table that records them on the server is tracked in its own issue.
+
+**An admin locked out by the login limit** (someone sending wrong passwords for
+that email from 3 or more addresses keeps the 30-a-minute per-account limit
+full): `admin:reset-password` does not help, because the limit counts tries,
+not passwords. The counters are in the container's file cache, so **restarting
+the service on Render** (Manual Deploy → Restart) clears them; the other admins
+were never affected. See the contract's known trade-offs.
+
 ## Notes
 
 - Render's free disk is wiped on every restart, so uploads go to Supabase
