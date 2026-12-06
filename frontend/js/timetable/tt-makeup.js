@@ -160,7 +160,14 @@
           term: C.TERM
         }
       });
-      TT.showMsg(msg, slots.length + " free slot" + (slots.length === 1 ? "" : "s") + " found.", "ok");
+      if (slots.length) {
+        TT.showMsg(msg, slots.length + " free slot" + (slots.length === 1 ? "" : "s") + " found.", "ok");
+      } else {
+        // Slots stay inside the section's shift (its classes' hours), so a long makeup often has none.
+        TT.showMsg(msg, "No free slot" + (daySel.value ? " on " + daySel.value : " this week") + ": within the section's class " +
+          "hours, the teacher, the section and a big enough room are never free together for that long. Try a shorter " +
+          "duration" + (daySel.value ? " or another day." : "."), "error");
+      }
       renderSlots(slots, { sectionId, courseId });
     } catch (err) {
       // 422 here is about the data (no student count, no room that fits), not the form:
