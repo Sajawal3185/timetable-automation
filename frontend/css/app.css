@@ -1765,6 +1765,15 @@ body.tt-page {
 }
 
 
+/* ----- Department Timetable page (dept-timetable.html) ----- */
+.dt-page .dt-bar { display: flex; flex-wrap: wrap; gap: 10px; }
+.dt-page .tt-class.editing { outline: 2px solid var(--blue); outline-offset: 1px; }
+.dt-page .tt-tag.dt-group { background: var(--blue); }
+.dt-page .dt-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.dt-page .btn.small { padding: 4px 10px; font-size: 12px; border-radius: 8px; }
+.dt-page .upload-grid label[hidden] { display: none; }
+
+
 /* ----- Swap requests page ----- */
 .tt-page .upload-grid .tt-span { grid-column: 1 / -1; }
 .tt-page .tt-preview { min-height: 20px; margin: 0 0 14px; font-size: 14px; color: var(--navy); }

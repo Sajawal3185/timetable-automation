@@ -90,6 +90,7 @@ Timetable** with the same token (`TTApi.studentToArchive`): no second login.
 | `makeup.html` (find slots, book) | no | yes | yes | yes | no |
 | `empty-rooms.html` (free rooms at a time: no class, no makeup) | no | yes | yes | yes | yes |
 | `department.html` (My Department: staff, uploads, rooms, events) | no | no | yes, without Staff | start | yes, any department |
+| `dept-timetable.html` (the department's week by program, semester, shift, section; add, change, remove a class; PHP backend) | no | no | yes | yes | yes, any department |
 | `admin.html` (link to backend `/docs`) | no | no | no | no | start |
 
 Every page calls `TT.init({ allowed: [...] })` (`js/timetable/tt-layout.js`):
