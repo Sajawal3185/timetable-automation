@@ -48,15 +48,21 @@
         "numl-f24-26789@numls.edu.pk or numl-isb-f25-23367@numlit.edu.pk.";
     }
     if (domain === "numl.edu.pk") {
-      return "Signup is for students. Teachers and HODs get their Timetable account from an admin.";
+      return "Signup here is for students. Teachers sign up in the Timetable (Log in, then \"New teacher? Create an account\").";
     }
     return "Signup is for students. Use your NUML student email (ending in @numls.edu.pk or @numlit.edu.pk).";
   }
 
-  /* min: RULES.MIN_PASSWORD, or RULES.ADMIN_MIN_PASSWORD on the admin forgot page. */
+  /* The backend's password rules: at least 8 characters (12 for an admin, on
+     the admin forgot page: pass RULES.ADMIN_MIN_PASSWORD as min) (Laravel's min
+     counts letters, so an emoji is one) and at most 72 BYTES, bcrypt's limit
+     (backend MaxBytes). The two differ for anything but plain English: an Urdu
+     letter is 2 bytes in UTF-8, an emoji 4. So the messages say which one. */
   function passwordError(pw, pw2, min = RULES.MIN_PASSWORD) {
-    if (pw.length < min || new TextEncoder().encode(pw).length > RULES.MAX_PASSWORD) {
-      return "Password must be " + min + " to " + RULES.MAX_PASSWORD + " characters.";
+    if (Array.from(pw).length < min) return "Password must be at least " + min + " characters.";
+    if (new TextEncoder().encode(pw).length > RULES.MAX_PASSWORD) {
+      return "That password is too long. It can be up to " + RULES.MAX_PASSWORD + " bytes: an English letter, digit or " +
+        "symbol is 1, an Urdu letter 2, an emoji 4.";
     }
     return pw === pw2 ? null : "The two passwords don't match.";
   }

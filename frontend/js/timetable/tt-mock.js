@@ -64,7 +64,7 @@
   const CANDIDATE_STARTS = ["08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "10:45",
     "11:00", "11:30", "11:40", "12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00"];
   const CAMPUS_CLOSE = "16:30:00";
-  const STAFF = ["teacher", "hod", "admin"];
+  const STAFF = ["teacher", "hod", "coordinator", "admin"];
 
   /* An HTTP error a handler can throw; handle() turns it into {status, data}. */
   class HttpError extends Error {
@@ -299,7 +299,9 @@
     const requester = byId(db.teachers, swap.requester_teacher_id);
     if (!requester || requester.user_id === user.id) return false;
     if (user.role === "admin") return true;
-    if (user.role === "hod") return user.department_id != null && user.department_id === requester.department_id;
+    if (user.role === "hod" || user.role === "coordinator") {
+      return user.department_id != null && user.department_id === requester.department_id;
+    }
     return false;
   }
 
@@ -401,7 +403,7 @@
   });
 
   route("GET", /^\/api\/teachers$/, (db, req) => {
-    const admin = currentUser(db, req.token).role === "admin";
+    const admin = ["admin", "coordinator"].includes(currentUser(db, req.token).role);
     let rows = db.teachers.slice().sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
     if (req.query.department_id) rows = rows.filter((t) => t.department_id === Number(req.query.department_id));
     if (admin && ["true", "1"].includes(String(req.query.unlinked))) rows = rows.filter((t) => t.user_id == null);
@@ -548,7 +550,7 @@
     if (user.role === "teacher") {
       const t = teacherOfUser(db, user);
       rows = t ? db.swap_requests.filter((s) => s.requester_teacher_id === t.id) : [];
-    } else if (user.role === "hod") {
+    } else if (user.role === "hod" || user.role === "coordinator") {
       rows = db.swap_requests.filter((s) => {
         const t = byId(db.teachers, s.requester_teacher_id);
         return s.status === "pending" && t && t.department_id === user.department_id;
@@ -563,7 +565,7 @@
   // routers/swaps.py approve_swap() / reject_swap() + swap_service
   function decide(db, req, approve) {
     const user = currentUser(db, req.token);
-    requireRoles(user, ["hod", "admin"]);
+    requireRoles(user, ["hod", "coordinator", "admin"]);
     const swap = byId(db.swap_requests, req.params[1]);
     if (!swap) throw new HttpError(404, "Swap request not found");
     const note = req.body && typeof req.body.note === "string" ? req.body.note.trim() : "";
