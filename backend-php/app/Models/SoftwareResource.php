@@ -13,7 +13,7 @@ class SoftwareResource extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = ['name', 'category', 'description', 'download_url', 'instructions', 'course_id'];
+    protected $fillable = ['name', 'category', 'description', 'download_url', 'instructions', 'course_id', 'courses', 'platforms'];
 
     protected function casts(): array
     {

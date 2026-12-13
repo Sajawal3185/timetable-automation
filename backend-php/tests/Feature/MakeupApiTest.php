@@ -58,6 +58,7 @@ class MakeupApiTest extends TestCase
 
     public function test_makeup_solver_room_fallback_and_booking(): void
     {
+        $this->fullDay();
         // R-Pref is busy Monday 08:00-09:00 for another section, so R-Fallback (60 seats) is chosen then.
         $other = Section::factory()->create(['department_id' => $this->dept->id, 'student_count' => 40]);
         TimetableEntry::factory()->create(['section_id' => $other->id, 'course_id' => $this->cLec->id, 'teacher_id' => $this->t2->id,
@@ -102,7 +103,7 @@ class MakeupApiTest extends TestCase
         $this->findSlots(['duration_minutes' => 10])->assertStatus(422);
         $this->findSlots(['course_id' => 999])->assertStatus(422)->assertExactJson(['detail' => 'Course not found']);
         $this->sec->update(['student_count' => null]);
-        $this->assertStringContainsString('student_count is unknown', $this->findSlots()->assertStatus(422)->json('detail'));
+        $this->assertStringContainsString('has no student count yet', $this->findSlots()->assertStatus(422)->json('detail'));
     }
 
     public function test_find_slots_never_offers_a_lab_for_a_lecture_course(): void
@@ -117,6 +118,7 @@ class MakeupApiTest extends TestCase
 
     public function test_long_gap_is_a_warning_not_a_refusal(): void
     {
+        $this->fullDay();
         TimetableEntry::factory()->create(['section_id' => $this->sec->id, 'day_of_week' => 'Wednesday', 'start_time' => '08:00:00', 'end_time' => '09:00:00']);
         $this->asUser($this->uTeacher);
 
@@ -179,6 +181,11 @@ class MakeupApiTest extends TestCase
         $this->postJson('/api/makeup', $this->booking(['teacher_id' => $this->t2->id]))->assertForbidden();
         $this->asRole('hod', ['department_id' => $this->dept->id]);
         $this->postJson('/api/makeup', $this->booking(['teacher_id' => $this->t2->id]))->assertCreated();
+        // the coordinator likewise
+        $this->asRole('coordinator', ['department_id' => $other->id]);
+        $this->findSlots()->assertForbidden();
+        $this->asRole('coordinator', ['department_id' => $this->dept->id]);
+        $this->findSlots()->assertOk();
         $this->asRole('admin');
         $this->postJson('/api/makeup', $this->booking(['day_of_week' => 'Wednesday']))->assertCreated();
     }
@@ -234,14 +241,14 @@ class MakeupApiTest extends TestCase
         MakeupClass::create(['course_id' => $this->cLec->id, 'section_id' => $this->sec->id, 'teacher_id' => $this->t1->id,
             'room_id' => $this->rPref->id, 'day_of_week' => 'Friday', 'start_time' => '09:00:00', 'end_time' => '10:00:00', 'status' => 'cancelled']);
 
-        $this->asRole('student');
+        $this->asRole('teacher');   // every section: a student sees only their own (OwnSectionTest)
         $this->getJson('/api/makeup')->assertOk()->assertExactJson([[
             'id' => $id, 'course_id' => $this->cLec->id, 'section_id' => $this->sec->id, 'teacher_id' => $this->t1->id,
             'room_id' => $this->rPref->id, 'class_date' => '2026-12-01', 'day_of_week' => 'Tuesday',
             'start_time' => '11:00:00', 'end_time' => '12:00:00', 'reason' => 'Missed Monday', 'status' => 'scheduled',
         ]]);   // the cancelled one isn't listed
         $this->assertCount(1, $this->getJson("/api/makeup?teacher_id={$this->t1->id}")->json());
-        $this->assertSame([], $this->getJson("/api/makeup?section_id=999")->json());
+        $this->assertSame([], $this->getJson('/api/makeup?section_id=999')->json());
         $this->assertSame('Missed Monday', MakeupClass::find($id)->reason);
     }
 
@@ -276,11 +283,53 @@ class MakeupApiTest extends TestCase
 
     // ------------------------------------------------------------ helpers
 
+    /**
+     * Makeups follow the shift's periods, read from the department's classes
+     * (MakeupShiftHoursTest). This gives the department a day with periods on
+     * the hour from 08:00 to 15:00, ending 16:30: on Friday, in another section,
+     * with no room, so it takes nothing the tests look at.
+     */
+    private function fullDay(): void
+    {
+        $peer = Section::factory()->create(['name' => 'BSSE-5Z', 'department_id' => $this->dept->id, 'student_count' => 30]);
+        $teacher = Teacher::factory()->create(['department_id' => $this->dept->id]);
+        foreach (range(8, 15) as $hour) {
+            TimetableEntry::factory()->create(['section_id' => $peer->id, 'course_id' => $this->cLec->id, 'teacher_id' => $teacher->id,
+                'room_id' => null, 'day_of_week' => 'Friday', 'start_time' => sprintf('%02d:00:00', $hour),
+                'end_time' => $hour === 15 ? '16:30:00' : sprintf('%02d:00:00', $hour + 1)]);
+        }
+    }
+
     private function findSlots(array $changes = []): TestResponse
     {
         return $this->postJson('/api/makeup/find-slots', [
             'section_id' => $this->sec->id, 'teacher_id' => $this->t1->id, 'course_id' => $this->cLec->id, 'duration_minutes' => 60, ...$changes,
         ]);
+    }
+
+    public function test_class_date_must_fall_on_day_of_week(): void
+    {
+        $this->asRole('admin');
+
+        $this->postJson('/api/makeup', $this->booking(['class_date' => '2026-12-02']))   // a Wednesday
+            ->assertStatus(422)->assertExactJson(['detail' => 'class_date 2026-12-02 is a Wednesday, not a Tuesday']);
+        $this->assertSame(0, MakeupClass::count());
+        $this->postJson('/api/makeup', $this->booking(['class_date' => '2026-12-01']))->assertCreated();   // a Tuesday
+        $this->postJson('/api/makeup', $this->booking(['start_time' => '12:00', 'end_time' => '13:00']))->assertCreated();   // no date: any Tuesday
+    }
+
+    public function test_makeups_are_monday_to_friday_only(): void
+    {
+        $this->asRole('admin');
+
+        foreach (['Saturday', 'Sunday'] as $day) {
+            $this->postJson('/api/makeup', $this->booking(['day_of_week' => $day]))->assertStatus(422)
+                ->assertExactJson(['detail' => "Makeup classes are held Monday to Friday, not on $day"]);
+            $this->findSlots(['days' => [$day]])->assertStatus(422)
+                ->assertExactJson(['detail' => "Makeup classes are held Monday to Friday, not on $day"]);
+        }
+        $this->postJson('/api/makeup', $this->booking(['class_date' => '2026-12-05', 'day_of_week' => 'Saturday']))->assertStatus(422);
+        $this->assertSame(0, MakeupClass::count());
     }
 
     private function booking(array $changes = []): array

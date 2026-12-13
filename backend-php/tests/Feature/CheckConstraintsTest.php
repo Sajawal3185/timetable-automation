@@ -28,11 +28,11 @@ class CheckConstraintsTest extends TestCase
     {
         $this->insertSection(1);
         $this->insertSection(null);
-        foreach (['student', 'teacher', 'hod', 'admin'] as $role) {
+        foreach (['student', 'teacher', 'hod', 'coordinator', 'admin'] as $role) {
             $this->insertUser($role);
         }
 
-        $this->assertSame(4, DB::table('users')->count());
+        $this->assertSame(5, DB::table('users')->count());
     }
 
     #[DataProvider('badStudentCounts')]
@@ -57,7 +57,7 @@ class CheckConstraintsTest extends TestCase
     public static function badRoles(): array
     {
         // 'Admin' is the case-sensitivity check: the default collation alone would let it in.
-        return ['unknown' => ['x'], 'capitalised' => ['Admin'], 'upper' => ['HOD'], 'empty' => ['']];
+        return ['unknown' => ['x'], 'capitalised' => ['Admin'], 'upper' => ['HOD'], 'upper coordinator' => ['Coordinator'], 'empty' => ['']];
     }
 
     private function expectViolation(string $constraint): void

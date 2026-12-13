@@ -21,8 +21,9 @@ use InvalidArgumentException;
  * frontend/mock/db/, so pages look the same in mock mode and on the backend.
  *
  *   2 departments, 3 sections, 5 rooms, 6 courses, 4 teachers, 14 timetable entries
- *   7 accounts: admin, HOD (SE), 2 teachers, 2 activated students and 1 student
- *               who has NOT activated yet (for the activation demo)
+ *   8 accounts: admin, HOD (SE), coordinator (SE, teaches no class), 2 teachers,
+ *               2 activated students and 1 student who has NOT activated yet
+ *               (for the activation demo)
  *
  * A plain run is safe to repeat: missing rows are added, existing ones are left
  * alone, and the timetable is only loaded while the seeded sections have none.
@@ -70,12 +71,26 @@ final class DemoSeed
     public const USERS = [
         ['adm-100001', 'Admin Office', 'admin', null, null, true],
         ['hod-100301', 'Ms. Sara Khan', 'hod', 'SE', null, true],
+        ['crd-100302', 'Mr. Kamran Shah', 'coordinator', 'SE', null, true],
         ['tr-100201', 'Dr. Ahmed Raza', 'teacher', 'SE', null, true],
         ['tr-200401', 'Dr. Usman Ali', 'teacher', 'CS', null, true],
         ['se-9244330', 'Ali Hassan', 'student', 'SE', 'BSSE-5A', true],
         ['cs-9255101', 'Hina Malik', 'student', 'CS', 'BSCS-3A', true],
         // On the roster but no password yet: POST /api/auth/activate claims it.
         ['se-9244331', 'Fatima Noor', 'student', 'SE', 'BSSE-5B', false],
+    ];
+
+    /**
+     * The demo students' NUML emails. The Archive's student login takes a NUML
+     * email only (Amna's review of #133), so the demo students need one; their
+     * roll-number identifiers still work on the API for the older test scripts.
+     * Filled in only where the account has no email and nobody else has it.
+     * Fatima Noor (se-9244331, no password yet) keeps none: she is the demo's
+     * account with no email, which only an admin can give a password.
+     */
+    public const STUDENT_EMAILS = [
+        'se-9244330' => 'numl-f23-44330@numls.edu.pk',
+        'cs-9255101' => 'numl-f24-55101@numls.edu.pk',
     ];
 
     /**
@@ -115,7 +130,7 @@ final class DemoSeed
     /**
      * Loads the demo data in one transaction.
      *
-     * @return array{added: int, timetable_entries: int, swaps_deleted: int, makeups_deleted: int, notifications_deleted: int}
+     * @return array{added: int, timetable_entries: int, swaps_deleted: int, makeups_deleted: int, notifications_deleted: int, software_added: int}
      *
      * @throws InvalidArgumentException a password shorter than MIN_PASSWORD
      */
@@ -130,7 +145,8 @@ final class DemoSeed
 
     private static function load(string $password, bool $reset): array
     {
-        $done = ['added' => 0, 'timetable_entries' => 0, 'swaps_deleted' => 0, 'makeups_deleted' => 0, 'notifications_deleted' => 0];
+        $done = ['added' => 0, 'timetable_entries' => 0, 'swaps_deleted' => 0, 'makeups_deleted' => 0, 'notifications_deleted' => 0,
+            'software_added' => 0];
         $add = function (Model $row) use (&$done): Model {
             $row->save();
             $done['added']++;
@@ -162,6 +178,9 @@ final class DemoSeed
                 ?? $add(new Course(['code' => $code, 'title' => $title, 'credit_hours' => $credits, 'is_lab' => $isLab, 'department_id' => $depts[$dept]->id]));
         }
 
+        // The Archive's software list (missing tools only, like everything above)
+        $done['software_added'] = SoftwareDefaults::import()['added'];
+
         // ---- accounts. One hash for all: bcrypt is slow on purpose, and the
         //      demo accounts share the password anyway.
         $hash = Security::hashPassword($password);
@@ -181,7 +200,12 @@ final class DemoSeed
                 'role' => $role, 'is_active' => true,
                 'department_id' => $dept ? $depts[$dept]->id : null,
                 'section_id' => $section ? $sections[$section]->id : null,
-            ])->save();
+            ]);
+            $email = self::STUDENT_EMAILS[$identifier] ?? null;
+            if ($email !== null && $user->email === null && ! User::where('email', $email)->exists()) {
+                $user->email = $email;
+            }
+            $user->save();
             $users[$identifier] = $user;
         }
 

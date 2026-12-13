@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Services\TimetableImport\ParseResult;
 use App\Services\TimetableImport\PdfTableReader;
+use App\Services\TimetableImport\Sheet;
 use App\Services\TimetableImport\SheetReader;
 use App\Services\TimetableImport\TimetableParser;
 use App\Services\TimetableImport\TimetableRow;
@@ -321,8 +322,90 @@ class TimetableParserTest extends TestCase
         [$good, $issues] = TimetableParser::validate([$this->row(room: str_repeat('R', 51)), $this->row(courseCode: str_repeat('C', 21))]);
 
         $this->assertSame([], $good);
-        $this->assertSame(['Too long: room (max 50 characters)', 'Too long: course code (max 20 characters)'],
-            array_map(fn ($i) => $i->message, $issues));
+        $this->assertSame([
+            'Too long: room (max 50 characters): "'.str_repeat('R', 51).'"',
+            'Too long: course code (max 20 characters): "'.str_repeat('C', 21).'"',
+        ], array_map(fn ($i) => $i->message, $issues));
+
+        [, $issues] = TimetableParser::validate([$this->row(room: str_repeat('R', 100))]);
+        $this->assertSame('Too long: room (max 50 characters): "'.str_repeat('R', 77).'..."', $issues[0]->message, 'a long value is cut');
+    }
+
+    // ------------------------------------------------------------ parallel groups ("A / B" in one cell)
+
+    public function test_split_groups_pairs_course_teacher_and_room_by_position(): void
+    {
+        // The cells of NUML's F26 SE morning timetable that were imported as one class
+        $this->assertSame([
+            ['', 'UXD Lab', 'Ms. Sana Ashraf', 'IT Lab II - Ibn e Rushd', 'Group A'],
+            ['', 'MAD Lab', 'Ms. Anam Asghar', 'AI Lab 2 - Ibn e Rushd', 'Group B'],
+        ], TimetableParser::splitGroups('', 'UXD / MAD Lab', 'Ms. Sana Ashraf / Ms. Anam Asghar', 'IT Lab II / AI Lab 2 - Ibn e Rushd'));
+
+        $this->assertSame([
+            ['', 'UXD', 'Ms. Sana Ashraf', 'Room # 53 - Ghazali', 'Group A'],
+            ['', 'MAD', 'Ms. Anam Asghar', 'Room # 42 - Ghazali', 'Group B'],
+        ], TimetableParser::splitGroups('', 'UXD / MAD', 'Ms. Sana Ashraf / Ms. Anam Asghar', 'Room # 53 / Room # 42 - Ghazali'));
+
+        // the 2 rows refused as "Too long: room": each part fits once split
+        $this->assertSame([
+            ['', 'Foreign Language Arabic', 'Dr. Naeem Ashraf', 'Room # 53 (Arabic) - Ghazali', 'Group A'],
+            ['', 'Foreign Language German', 'Ms. Najma Shoukat', 'Room # 1 Ground Floor - Ibn e Rushd', 'Group B'],
+        ], TimetableParser::splitGroups('', 'Foreign Language Arabic / German', 'Dr. Naeem Ashraf / Ms. Najma Shoukat',
+            'Room # 53 (Arabic) - Ghazali / Room # 1 Ground Floor - Ibn e Rushd'));
+
+        $this->assertSame([
+            ['', 'Foreign Language German', 'Ms. Najma Shoukat', 'Room # 54 - Ghazali', 'Group A'],
+            ['', 'Foreign Language Arabic', 'Dr. Naeem Ashraf', 'Room # 55 - Ghazali', 'Group B'],
+        ], TimetableParser::splitGroups('', 'Foreign Language German/Arabic', 'Ms. Najma Shoukat / Dr. Naeem Ashraf', 'Room # 54 / Room # 55 - Ghazali'));
+
+        // a hyphen inside a room name is not a building
+        $this->assertSame(['SW Testing Lab', 'Web Eng-II Lab'], array_column(TimetableParser::splitGroups('', 'SW Testing / Web Eng-II Lab',
+            'Ms. Rubab Mushtaq / Dr. Marriam Daud', 'CS-Lab-3 - Ghazali / FYP Lab - Ibn e Rushd'), 1));
+        $this->assertSame(['CS-Lab-3 - Ghazali', 'FYP Lab - Ibn e Rushd'], array_column(TimetableParser::splitGroups('', 'SW Testing / Web Eng-II Lab',
+            'Ms. Rubab Mushtaq / Dr. Marriam Daud', 'CS-Lab-3 - Ghazali / FYP Lab - Ibn e Rushd'), 3));
+    }
+
+    public function test_split_groups_shares_a_single_teacher_or_room(): void
+    {
+        $this->assertSame([
+            ['', 'OS Lab', 'Dr. Ali', 'Lab 1', 'Group A'],
+            ['', 'DB Lab', 'Dr. Ali', 'Lab 2', 'Group B'],
+        ], TimetableParser::splitGroups('', 'OS / DB Lab', 'Dr. Ali', 'Lab 1 / Lab 2'));
+        $this->assertSame(['Dr. Ali', 'Ms. Sara'], array_column(TimetableParser::splitGroups('', 'OS / DB', 'Dr. Ali / Ms. Sara', 'Hall 1'), 2));
+        $this->assertSame(['Hall 1', 'Hall 1'], array_column(TimetableParser::splitGroups('', 'OS / DB', 'Dr. Ali / Ms. Sara', 'Hall 1'), 3));
+    }
+
+    public function test_split_groups_leaves_one_class_when_the_parts_dont_line_up(): void
+    {
+        $whole = fn (...$a) => [[...$a, '']];
+        // only the course has a "/": a name, not groups
+        $this->assertSame($whole('', 'I/O Systems', 'Dr. Ali', 'Room 5'), TimetableParser::splitGroups('', 'I/O Systems', 'Dr. Ali', 'Room 5'));
+        // three teachers for two courses
+        $this->assertSame($whole('', 'OS / DB', 'A / B / C', 'Room 5'), TimetableParser::splitGroups('', 'OS / DB', 'A / B / C', 'Room 5'));
+        // the course doesn't split: the same course twice would be one class
+        $this->assertSame($whole('', 'OS Lab', 'A / B', 'Lab 1 / Lab 2'), TimetableParser::splitGroups('', 'OS Lab', 'A / B', 'Lab 1 / Lab 2'));
+        // a course code: both groups would get it
+        $this->assertSame($whole('CS101', 'OS / DB', 'A / B', 'R1 / R2'), TimetableParser::splitGroups('CS101', 'OS / DB', 'A / B', 'R1 / R2'));
+        // an empty part
+        $this->assertSame($whole('', 'OS /', 'A / B', 'R1 / R2'), TimetableParser::splitGroups('', 'OS /', 'A / B', 'R1 / R2'));
+    }
+
+    public function test_grid_and_flat_sheets_give_one_row_per_group(): void
+    {
+        $cell = "UXD / MAD Lab\nMs. Sana Ashraf / Ms. Anam Asghar\nIT Lab II / AI Lab 2 - Ibn e Rushd";
+        $grid = new Sheet('BSSE-6A', [['Day', '08:00 - 08:50', '08:55 - 09:45'], ['Wednesday', $cell, 'Maths']]);
+        $flat = new Sheet('BSSE-6A', [['Day', 'Time', 'Course', 'Teacher', 'Room'],
+            ['Wednesday', '08:00 - 08:50', 'UXD / MAD Lab', 'Ms. Sana Ashraf / Ms. Anam Asghar', 'IT Lab II / AI Lab 2 - Ibn e Rushd']]);
+
+        foreach (['grid' => $grid, 'flat' => $flat] as $layout => $sheet) {
+            $rows = array_values(array_filter(TimetableParser::parse([$sheet], 'SE')->rows, fn ($r) => $r->startTime === '08:00:00'));
+            $this->assertSame([['UXD Lab', 'Ms. Sana Ashraf', 'IT Lab II - Ibn e Rushd', 'Group A', 2], ['MAD Lab', 'Ms. Anam Asghar', 'AI Lab 2 - Ibn e Rushd', 'Group B', 2]],
+                array_map(fn ($r) => [$r->courseTitle, $r->teacher, $r->room, $r->groupLabel, $r->sourceRow], $rows), $layout);
+
+            [$good, $issues] = TimetableParser::validate($rows);
+            $this->assertCount(2, $good, "$layout: the two groups are not duplicates of each other");
+            $this->assertSame([], $issues, $layout);
+        }
     }
 
     // ------------------------------------------------------------ helpers

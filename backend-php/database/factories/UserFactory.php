@@ -7,7 +7,7 @@ use App\Services\Security;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * Test users. User::factory()->teacher()->create(), ->student(), ->hod(), ->admin(),
+ * Test users. User::factory()->teacher()->create(), ->student(), ->hod(), ->coordinator(), ->admin(),
  * ->withPassword('x'), ->notActivated().
  *
  * @extends Factory<User>
@@ -48,6 +48,12 @@ class UserFactory extends Factory
     public function hod(): static
     {
         return $this->role('hod');
+    }
+
+    /** Give it a department too: ->coordinator()->create(['department_id' => $dept->id]). */
+    public function coordinator(): static
+    {
+        return $this->role('coordinator');
     }
 
     public function admin(): static

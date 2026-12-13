@@ -7,8 +7,8 @@ use Illuminate\Http\Request;
 
 /**
  * A user as the admin's users screen sees it: the normal user object plus the
- * email, whether it was verified, and whether the account is active. Never the
- * password hash.
+ * email, whether it was verified, whether the account is active, and a student's
+ * roll number. Never the password hash.
  *
  * @mixin User
  */
@@ -21,6 +21,7 @@ class AdminUserResource extends UserResource
             'email' => $this->email,
             'email_verified' => $this->email_verified_at !== null,
             'is_active' => $this->is_active,
+            'roll_number' => $this->roll_number,
         ];
     }
 }

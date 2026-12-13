@@ -8,13 +8,17 @@ use App\Http\Requests\CreateUserRequest;
 use App\Http\Requests\LoginRequest;
 use App\Http\Resources\UserResource;
 use App\Models\Department;
+use App\Models\Section;
 use App\Models\User;
+use App\Rules\NotBlankInteger;
+use App\Services\RoleChange;
 use App\Services\Security;
 use App\Support\Identifiers;
 use App\Support\Roles;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 /**
  * /api/auth: login, activate, me, users. Port of backend/app/routers/auth.py.
@@ -27,8 +31,13 @@ use Illuminate\Http\Request;
  */
 class AuthController extends Controller
 {
-    /** Roles an admin may create. "student" is missing on purpose: students come from the roster. */
-    private const STAFF_ROLES = ['admin', 'hod', 'teacher'];   // sorted, as in the error message
+    /**
+     * Roles an admin may create. "student" is missing on purpose: students come from
+     * the roster; "admin" too: admins come from the `admin:create` command only.
+     */
+    // The same list and order as PUT /api/admin/users (RoleChange), so both
+    // answer "role must be one of: teacher, hod, coordinator" (review of #136).
+    private const STAFF_ROLES = Roles::DEPARTMENT_STAFF;
 
     /**
      * Log in. Same answer for every failure, so nobody can find out which
@@ -88,7 +97,25 @@ class AuthController extends Controller
         return new UserResource($request->user());
     }
 
-    /** Admin creates a teacher, HOD or admin account. */
+    /**
+     * A student moves to another section: the one picked at signup may be wrong,
+     * or gone (sections are replaced when a department uploads its real
+     * timetable). Any section; the student's department becomes the section's,
+     * as at signup, where the two must match. Returns the user, like /me.
+     */
+    public function setSection(Request $request): UserResource
+    {
+        $data = $request->validate(['section_id' => ['required', new NotBlankInteger, 'integer']]);
+        $section = Section::find($data['section_id']) ?? abort(422, 'That section no longer exists. Reload and choose again.');
+
+        $user = $request->user();
+        $user->forceFill(['section_id' => $section->id, 'department_id' => $section->department_id])->save();
+        Log::info('Section changed by the student', ['user_id' => $user->id, 'section_id' => $section->id]);
+
+        return new UserResource($user);
+    }
+
+    /** Admin creates a teacher, HOD or coordinator account (one HOD and one coordinator per department). */
     public function createUser(CreateUserRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -96,14 +123,11 @@ class AuthController extends Controller
         if (! in_array($data['role'], self::STAFF_ROLES, true)) {
             abort(400, 'role must be one of: '.implode(', ', self::STAFF_ROLES));
         }
-        // A HOD without a department could never decide any swap (BE-07).
         $departmentId = $data['department_id'] ?? null;
-        if ($data['role'] === Roles::HOD && $departmentId === null) {
-            abort(400, 'department_id is required when role is hod');
-        }
         if ($departmentId !== null && ! Department::whereKey($departmentId)->exists()) {
             abort(400, 'Department not found');
         }
+        RoleChange::checkLead((new User)->forceFill(['role' => $data['role'], 'department_id' => $departmentId]));
 
         // Friendly early check, so the usual duplicate gets a 409 without hashing first...
         $identifier = Identifiers::normalize($data['identifier']);
@@ -114,7 +138,7 @@ class AuthController extends Controller
         // ...but two requests at the same moment can both pass it; the UNIQUE
         // index then refuses the second, which must be a 409 too, not a 500.
         try {
-            $user = User::create([
+            $user = User::forceCreate([   // role, is_active and password_hash aren't fillable
                 'name' => trim($data['name']),
                 'identifier' => $identifier,
                 'password_hash' => Security::hashPassword($data['password']),
@@ -123,7 +147,9 @@ class AuthController extends Controller
                 'is_active' => true,
             ]);
         } catch (UniqueConstraintViolationException) {
-            abort(409, 'Identifier already exists');
+            // the identifier, or a HOD/coordinator made for the same department a moment ago
+            abort(409, User::where('identifier', $identifier)->exists()
+                ? 'Identifier already exists' : 'Someone else got that role a moment ago. Reload and try again.');
         }
 
         return (new UserResource($user))->response()->setStatusCode(201);

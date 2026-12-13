@@ -11,6 +11,7 @@ use App\Models\TimetableEntry;
 use App\Services\TimetableImport\TimetableLoader;
 use App\Services\TimetableImport\TimetableRow;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\TinyPdf;
 use Tests\Support\Workbooks;
@@ -62,7 +63,7 @@ class TimetableImportTest extends TestCase
 
     public function test_import_for_real_then_again(): void
     {
-        $this->asRole('hod');
+        $this->asRole('hod', ['department_id' => $this->dept->id]);
         $send = fn () => $this->upload(['department_code' => 'SE', 'dry_run' => 'false'], 'se.xlsx', Workbooks::apiFlat())->assertOk()->json();
 
         $first = $send();
@@ -73,6 +74,21 @@ class TimetableImportTest extends TestCase
         $second = $send();
         $this->assertSame([0, 2], [$second['entries_created'], $second['entries_skipped_existing']]);
         $this->assertSame(2, TimetableEntry::count());
+    }
+
+    public function test_hod_and_coordinator_import_only_their_own_department(): void
+    {
+        $cs = Department::factory()->create(['name' => 'Computer Science', 'code' => 'CS']);
+        foreach (['hod', 'coordinator'] as $role) {
+            $this->asRole($role, ['department_id' => $cs->id]);
+            $this->upload(['department_code' => 'SE'], 'se.xlsx', Workbooks::apiFlat())->assertForbidden()
+                ->assertExactJson(['detail' => "You can only upload your own department's timetable"]);
+        }
+        // a department with no row yet (IT) is admins only: nobody runs it
+        $this->upload(['department_code' => 'IT'], 'it.xlsx', Workbooks::apiFlat())->assertForbidden();
+
+        $this->asRole('coordinator', ['department_id' => $this->dept->id]);
+        $this->upload(['department_code' => 'se'], 'se.xlsx', Workbooks::apiFlat())->assertOk();
     }
 
     public function test_import_rejects_bad_requests(): void
@@ -86,7 +102,7 @@ class TimetableImportTest extends TestCase
         $this->upload(['department_code' => 'ZZ'], 'se.xlsx', $xlsx)->assertStatus(422)
             ->assertExactJson(['detail' => 'department_code must be one of ["AI","CS","IT","SE"]']);
         $this->upload(['department_code' => 'SE'], 'x.docx', 'abc')->assertStatus(400)
-            ->assertExactJson(['detail' => 'Upload an .xlsx, .csv or .pdf file']);
+            ->assertExactJson(['detail' => 'Upload an .xlsx, .xls, .csv or .pdf file']);
         $this->upload(['department_code' => 'SE'], 'x.xlsx', '')->assertStatus(400)
             ->assertExactJson(['detail' => 'Uploaded file is empty']);
         $corrupt = $this->upload(['department_code' => 'SE'], 'x.xlsx', 'not really a workbook')->assertStatus(400);
@@ -102,7 +118,7 @@ class TimetableImportTest extends TestCase
         $this->asRole('admin');
         $this->upload(['department_code' => 'SE', 'dry_run' => 'false'], 'se.xlsx', Workbooks::apiFlat())->assertOk();
 
-        $this->asRole('student');
+        $this->asRole('teacher');   // every section: a student sees only their own (OwnSectionTest)
         $this->assertCount(2, $this->getJson('/api/timetable')->json());
         $this->assertCount(2, $this->getJson('/api/timetable?day=mon')->json());
         $this->assertCount(2, $this->getJson("/api/timetable?department_id={$this->dept->id}")->json());
@@ -110,7 +126,7 @@ class TimetableImportTest extends TestCase
 
     public function test_rooms_created_by_import_have_unknown_capacity_until_fixed(): void
     {
-        $this->asRole('hod');
+        $this->asRole('hod', ['department_id' => $this->dept->id]);
         $this->upload(['department_code' => 'SE', 'dry_run' => 'false'], 'se.xlsx', Workbooks::apiFlat())->assertOk();
 
         $rooms = collect($this->getJson('/api/rooms')->json())->keyBy('name');
@@ -185,6 +201,65 @@ class TimetableImportTest extends TestCase
         $second = TimetableLoader::load($rows, 'SE');
         $this->assertSame([0, 3], [$second->entriesCreated, $second->entriesSkippedExisting]);
         $this->assertSame(3, TimetableEntry::count());
+    }
+
+    public function test_load_rows_matches_names_like_before_with_a_few_queries(): void
+    {
+        $cs = Department::factory()->create(['code' => 'CS', 'name' => 'Computer Science']);
+        Teacher::factory()->create(['name' => 'Dr. Ali', 'department_id' => $cs->id]);     // oldest, another department
+        Teacher::factory()->create(['name' => 'dr. ali', 'department_id' => null]);
+        $mine = Teacher::factory()->create(['name' => 'DR. ALI', 'department_id' => $this->dept->id]);   // newest, but SE's: wins
+        $onlyOther = Teacher::factory()->create(['name' => 'Ms. Sara', 'department_id' => $cs->id]);
+        $csCourse = Course::factory()->create(['code' => 'CS900', 'title' => 'Compilers', 'department_id' => $cs->id]);
+        Course::factory()->create(['code' => 'DATASTRUCTURES', 'title' => 'Old title', 'department_id' => $this->dept->id]);
+
+        $rows = [];
+        for ($i = 0; $i < 300; $i++) {   // a department-sized file: 300 classes, 30 sections
+            $rows[] = $this->row(section: 'BSSE-'.intdiv($i, 10), day: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'][$i % 5],
+                startTime: sprintf('%02d:00:00', 8 + intdiv($i % 10, 5)), endTime: sprintf('%02d:50:00', 8 + intdiv($i % 10, 5)),
+                courseCode: '', courseTitle: 'Course '.($i % 40), teacher: 'Teacher '.($i % 25), room: 'Room '.($i % 20), sourceRow: $i + 2);
+        }
+        $rows[] = $this->row(section: 'BSSE-X', teacher: 'dr. ALI', room: 'r-1', courseCode: 'cs900', courseTitle: 'Compilers');
+        $rows[] = $this->row(section: 'BSSE-X', day: 'Tuesday', teacher: 'Ms. Sara', courseCode: '', courseTitle: 'Data Structures');
+
+        $queries = 0;
+        DB::listen(function () use (&$queries) {
+            $queries++;
+        });
+        $summary = TimetableLoader::load($rows, 'SE');
+
+        $this->assertLessThan(30, $queries, "one query per class made the save of a department's PDF take minutes on Render ($queries)");
+        $this->assertSame([302, 31, 41, 25], [$summary->entriesCreated, $summary->sectionsCreated, $summary->coursesCreated, $summary->teachersCreated]);
+        $this->assertCount(20, $summary->roomsCreated);
+
+        $x = TimetableEntry::whereIn('section_id', Section::where('name', 'BSSE-X')->pluck('id'))->orderBy('day_of_week')->get();
+        $this->assertSame([$mine->id, $csCourse->id, Room::where('name', 'R-1')->value('id')],
+            [$x[0]->teacher_id, $x[0]->course_id, $x[0]->room_id], "this department's teacher, a code found in another department, a room whatever its case");
+        $this->assertSame($onlyOther->id, $x[1]->teacher_id, "another department's teacher when there's no other");
+        $this->assertSame('DATASTRUCTURES-2', Course::find($x[1]->course_id)->code, 'a made-up code that is taken gets -2');
+
+        $queries = 0;
+        $again = TimetableLoader::load($rows, 'SE');
+        $this->assertSame([0, 302, 0, 0, 0, []], [$again->entriesCreated, $again->entriesSkippedExisting, $again->sectionsCreated,
+            $again->coursesCreated, $again->teachersCreated, $again->roomsCreated]);
+        $this->assertLessThan(15, $queries);
+    }
+
+    public function test_parallel_groups_are_saved_as_one_class_each_with_their_label(): void
+    {
+        $rows = [
+            $this->row(courseCode: '', courseTitle: 'UXD Lab', teacher: 'Ms. Sana Ashraf', room: 'IT Lab II - Ibn e Rushd', groupLabel: 'Group A'),
+            $this->row(courseCode: '', courseTitle: 'MAD Lab', teacher: 'Ms. Anam Asghar', room: 'AI Lab 2 - Ibn e Rushd', groupLabel: 'Group B'),
+        ];
+
+        $first = TimetableLoader::load($rows, 'SE');
+        $this->assertSame(2, $first->entriesCreated);
+        $saved = TimetableEntry::with(['course', 'teacher', 'room'])->orderBy('id')->get()->slice(-2)->values();
+        $this->assertSame([['UXD Lab', 'Ms. Sana Ashraf', 'IT Lab II - Ibn e Rushd', 'Group A'], ['MAD Lab', 'Ms. Anam Asghar', 'AI Lab 2 - Ibn e Rushd', 'Group B']],
+            $saved->map(fn ($e) => [$e->course->title, $e->teacher->name, $e->room->name, $e->group_label])->all());
+
+        $again = TimetableLoader::load($rows, 'SE');
+        $this->assertSame([0, 2], [$again->entriesCreated, $again->entriesSkippedExisting]);
     }
 
     public function test_load_rows_reuses_existing_course_and_room(): void

@@ -12,6 +12,7 @@
 
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DepartmentDataController;
 use App\Http\Controllers\Api\EventController;
 use App\Http\Controllers\Api\ExamPaperController;
 use App\Http\Controllers\Api\GpaController;
@@ -24,11 +25,13 @@ use App\Http\Controllers\Api\SignupController;
 use App\Http\Controllers\Api\SoftwareResourceController;
 use App\Http\Controllers\Api\SwapController;
 use App\Http\Controllers\Api\TimetableController;
+use App\Http\Controllers\Api\TimetableEntryController;
+use App\Services\DepartmentImport;
 use App\Support\Roles;
 use Illuminate\Support\Facades\Route;
 
-// --- GPA / CGPA (routers/gpa.py): any logged-in user, own records only ---------
-Route::middleware(['jwt'])->prefix('gpa')->group(function () {
+// --- GPA / CGPA (routers/gpa.py): the Archive's (students, admins), own records only
+Route::middleware('role:'.Roles::list(Roles::ARCHIVE))->prefix('gpa')->group(function () {
     Route::get('grade-scale', [GpaController::class, 'gradeScale']);
     Route::post('calculate', [GpaController::class, 'calculate']);
     Route::get('records', [GpaController::class, 'records']);
@@ -38,7 +41,8 @@ Route::middleware(['jwt'])->prefix('gpa')->group(function () {
 });
 
 // --- admin: the users screen (new in PHP, not in FastAPI) ---------------------
-Route::prefix('admin')->controller(AdminUserController::class)->middleware('role:'.Roles::ADMIN)->group(function () {
+// Admins; coordinators for their own department's staff (RoleChange).
+Route::prefix('admin')->controller(AdminUserController::class)->middleware('role:'.Roles::ADMIN.','.Roles::COORDINATOR)->group(function () {
     Route::get('/users', 'index');
     Route::put('/users/{userId}', 'update')->whereNumber('userId');
 });
@@ -55,7 +59,15 @@ Route::prefix('auth')->controller(AuthController::class)->group(function () {
     Route::post('/activate', 'activate')->middleware('throttle:auth');
     Route::get('/me', 'me')->middleware('jwt');
     Route::post('/users', 'createUser')->middleware('role:admin');
+    // A student picks another section (their timetable is their section's week).
+    Route::put('/me/section', 'setSection')->middleware('role:'.Roles::STUDENT);
 });
+
+// --- department lists from a file (new in PHP) --------------------------------
+// The department's HOD or coordinator, or an admin (checked in the controller).
+Route::post('/departments/{departmentId}/import/{kind}', [DepartmentDataController::class, 'import'])
+    ->whereNumber('departmentId')->whereIn('kind', DepartmentImport::KINDS)
+    ->middleware(['role:'.Roles::list(Roles::ADMINS), 'throttle:imports']);
 
 // --- events (routers/events.py) -----------------------------------------------
 Route::prefix('events')->controller(EventController::class)->group(function () {
@@ -67,44 +79,49 @@ Route::prefix('events')->controller(EventController::class)->group(function () {
 });
 
 // --- signup and forgot password (#93's routers/signup.py), all public ------------
-// Per-email limits live in EmailCodes: one code a minute, 5 tries per code.
+// Per-email limits live in EmailCodes: one code a minute, 5 wrong tries an hour.
+// throttle:email-codes adds a per-address limit (AppServiceProvider).
 Route::prefix('auth')->controller(SignupController::class)->group(function () {
     Route::get('/signup-options', 'options');
-    Route::post('/signup', 'signup');
-    Route::post('/verify-email', 'verify');
-    Route::post('/resend-code', 'resend');
-    Route::post('/forgot-password', 'forgot');
-    Route::post('/reset-password', 'reset');
+    Route::middleware('throttle:email-codes')->group(function () {
+        Route::post('/signup', 'signup');
+        Route::post('/verify-email', 'verify');
+        Route::post('/resend-code', 'resend');
+        Route::post('/forgot-password', 'forgot');
+        Route::post('/reset-password', 'reset');
+    });
 });
 
 // --- exam papers (routers/exams.py) -------------------------------------------
-Route::prefix('exam-papers')->controller(ExamPaperController::class)->middleware('jwt')->group(function () {
+// The Archive's: students and admins only (decided 3 Dec; staff have none).
+Route::prefix('exam-papers')->controller(ExamPaperController::class)->middleware('role:'.Roles::list(Roles::ARCHIVE))->group(function () {
     Route::get('/', 'index');
-    // Anyone logged in; a student's upload waits for review (UploadReview). New in PHP.
+    // A student's upload waits for an admin's review (UploadReview). New in PHP.
     Route::post('/', 'store')->middleware('throttle:uploads');
     Route::get('/{paperId}', 'show')->whereNumber('paperId');
     Route::get('/{paperId}/download', 'download')->whereNumber('paperId');
     Route::delete('/{paperId}', 'destroy')->whereNumber('paperId');
-    // HOD of the course's department or an admin (checked in UploadReview::decide)
-    Route::post('/{paperId}/approve', 'approve')->whereNumber('paperId')->middleware('role:'.Roles::list(Roles::ADMINS));
-    Route::post('/{paperId}/reject', 'reject')->whereNumber('paperId')->middleware('role:'.Roles::list(Roles::ADMINS));
+    // Admins only (the Archive is admin-run since 1 Dec; checked again in UploadReview::decide)
+    Route::post('/{paperId}/approve', 'approve')->whereNumber('paperId')->middleware('role:'.Roles::ADMIN);
+    Route::post('/{paperId}/reject', 'reject')->whereNumber('paperId')->middleware('role:'.Roles::ADMIN);
 });
 
 // --- health -------------------------------------------------------------------
 Route::get('/health', HealthController::class);
 
 // --- lecture materials (routers/materials.py) --------------------------------
-Route::prefix('lecture-materials')->controller(LectureMaterialController::class)->middleware('jwt')->group(function () {
+// The Archive's: students and admins only (decided 3 Dec; teachers don't upload here).
+Route::prefix('lecture-materials')->controller(LectureMaterialController::class)->middleware('role:'.Roles::list(Roles::ARCHIVE))->group(function () {
     Route::get('/', 'index');
-    // Anyone logged in; a student's upload waits for review (UploadReview). New in PHP.
+    // A student's upload waits for an admin's review (UploadReview). New in PHP.
     Route::post('/', 'store')->middleware('throttle:uploads');
     Route::get('/by-course/{courseId}', 'byCourse')->whereNumber('courseId');   // before /{materialId}
     Route::get('/{materialId}', 'show')->whereNumber('materialId');
     Route::get('/{materialId}/download', 'download')->whereNumber('materialId');
     Route::delete('/{materialId}', 'destroy')->whereNumber('materialId');
-    // HOD of the course's department or an admin (checked in UploadReview::decide)
-    Route::post('/{materialId}/approve', 'approve')->whereNumber('materialId')->middleware('role:'.Roles::list(Roles::ADMINS));
-    Route::post('/{materialId}/reject', 'reject')->whereNumber('materialId')->middleware('role:'.Roles::list(Roles::ADMINS));
+    // Admins only (the Archive is admin-run since 1 Dec; checked again in UploadReview::decide)
+    Route::post('/{materialId}/approve', 'approve')->whereNumber('materialId')->middleware('role:'.Roles::ADMIN);
+    Route::post('/{materialId}/reject', 'reject')->whereNumber('materialId')->middleware('role:'.Roles::ADMIN);
 });
 
 // --- makeup classes (routers/makeup.py) --------------------------------------
@@ -132,16 +149,18 @@ Route::controller(RoomController::class)->group(function () {
     Route::get('/departments', 'departments')->middleware('jwt');
     Route::get('/courses', 'courses')->middleware('jwt');
     Route::get('/sections', 'sections')->middleware('jwt');   // new in PHP
+    Route::put('/sections/{sectionId}', 'updateSection')->whereNumber('sectionId')->middleware('role:'.Roles::list(Roles::ADMINS));   // new in PHP
     Route::get('/teachers', 'teachers')->middleware('jwt');   // new in PHP
 });
 
 // --- software resources (routers/software.py) --------------------------------
+// The Archive's: students read, admins keep the list (decided 3 Dec).
 Route::prefix('software-resources')->controller(SoftwareResourceController::class)->group(function () {
-    Route::get('/', 'index')->middleware('jwt');
-    Route::get('/{itemId}', 'show')->whereNumber('itemId')->middleware('jwt');
-    Route::post('/', 'store')->middleware('role:'.Roles::list(Roles::STAFF));
-    Route::put('/{itemId}', 'update')->whereNumber('itemId')->middleware('role:'.Roles::list(Roles::STAFF));
-    Route::delete('/{itemId}', 'destroy')->whereNumber('itemId')->middleware('role:'.Roles::list(Roles::STAFF));
+    Route::get('/', 'index')->middleware('role:'.Roles::list(Roles::ARCHIVE));
+    Route::get('/{itemId}', 'show')->whereNumber('itemId')->middleware('role:'.Roles::list(Roles::ARCHIVE));
+    Route::post('/', 'store')->middleware('role:'.Roles::ADMIN);
+    Route::put('/{itemId}', 'update')->whereNumber('itemId')->middleware('role:'.Roles::ADMIN);
+    Route::delete('/{itemId}', 'destroy')->whereNumber('itemId')->middleware('role:'.Roles::ADMIN);
 });
 
 // --- swaps (routers/swaps.py) ------------------------------------------------
@@ -155,4 +174,10 @@ Route::prefix('swap-requests')->controller(SwapController::class)->group(functio
 
 // --- timetable (routers/timetable.py) ----------------------------------------
 Route::get('/timetable', [TimetableController::class, 'index'])->middleware('jwt');
-Route::post('/timetable/import', [TimetableController::class, 'import'])->middleware('role:'.Roles::list(Roles::ADMINS));
+Route::post('/timetable/import', [TimetableController::class, 'import'])->middleware(['role:'.Roles::list(Roles::ADMINS), 'throttle:imports']);
+// One class by hand (new in PHP): the department's HOD or coordinator, or an admin (checked in the controller).
+Route::controller(TimetableEntryController::class)->middleware('role:'.Roles::list(Roles::ADMINS))->group(function () {
+    Route::post('/timetable', 'store');
+    Route::put('/timetable/{entryId}', 'update')->whereNumber('entryId');
+    Route::delete('/timetable/{entryId}', 'destroy')->whereNumber('entryId');
+});

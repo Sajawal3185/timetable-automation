@@ -15,7 +15,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  * @property string $identifier login key, trimmed + lowercased
  * @property string|null $email
  * @property string|null $password_hash NULL = not activated yet
- * @property string $role student | teacher | hod | admin
+ * @property string $role student | teacher | hod | coordinator | admin
  * @property int|null $department_id
  * @property int|null $section_id
  * @property bool $is_active
@@ -29,10 +29,15 @@ class User extends Authenticatable
 
     protected $table = 'users';
 
-    protected $fillable = [
-        'name', 'identifier', 'email', 'email_verified_at', 'roll_number', 'sys_id',
-        'password_hash', 'role', 'department_id', 'section_id', 'is_active', 'token_version',
-    ];
+    // role, is_active, token_version and password_hash are NOT fillable: a request
+    // array passed to create/update/fill by mistake can't make someone an admin,
+    // switch an account on, keep old tokens alive or set a password. Neither are
+    // department_id and section_id (they decide what a HOD or coordinator may do,
+    // Roles::managesDepartment) nor email_verified_at (review of #152). Code that
+    // really sets them uses forceFill / forceCreate, or assigns the property. In
+    // development and CI a guarded key throws instead of being dropped quietly
+    // (AppServiceProvider: preventSilentlyDiscardingAttributes).
+    protected $fillable = ['name', 'identifier', 'email', 'roll_number', 'sys_id'];
 
     // Never sent back by accident (API Resources pick fields explicitly anyway).
     protected $hidden = ['password_hash'];

@@ -29,7 +29,7 @@ class UploadDiskTest extends TestCase
     {
         config(['timetable.uploads.disk' => 's3']);
         Storage::fake('s3');
-        $this->actAs('teacher');
+        $this->actAs('admin');
 
         $paper = $this->post('/api/exam-papers', ['course_id' => $this->c1->id, 'title' => 'Midterm', 'term' => 'Fall 2025',
             'exam_type' => 'midterm', 'file' => Files::upload('paper.pdf', Files::pdf())], self::JSON)->assertCreated();

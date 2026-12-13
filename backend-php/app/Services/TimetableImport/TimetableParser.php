@@ -45,6 +45,9 @@ final class TimetableParser
 
     private const ROOM_HINT = '/\b(room|rm|lab|hall|lt|cr|lecture theatre)\b|^[A-Za-z]{0,2}-?\d{1,3}[A-Za-z]?$/i';
 
+    /** Labels of the parallel groups splitGroups() makes (timetable_entries.group_label). */
+    private const GROUP_LABELS = ['Group A', 'Group B', 'Group C', 'Group D'];
+
     /**
      * Stage 1: every sheet into one list of classes.
      *
@@ -117,7 +120,7 @@ final class TimetableParser
             }
             $key = implode("\0", [
                 mb_strtolower($row->section), $row->day, $row->startTime, $row->endTime,
-                mb_strtolower($row->courseCode !== '' ? $row->courseCode : $row->courseTitle),
+                mb_strtolower($row->courseCode !== '' ? $row->courseCode : $row->courseTitle), $row->groupLabel,
             ]);
             if (isset($seen[$key])) {
                 $issues[] = new ImportIssue($row->sourceSheet, $row->sourceRow, 'Duplicate row in the file, ignored', 'warning');
@@ -138,7 +141,9 @@ final class TimetableParser
     {
         foreach (self::MAX_LENGTHS as $field => $max) {
             if (mb_strlen($row->$field) > $max) {
-                return strtolower(preg_replace('/(?<!^)([A-Z])/', ' $1', $field))." (max $max characters)";
+                // the value too, so the uploader can find the cell ("Too long: room" alone didn't say which)
+                return strtolower(preg_replace('/(?<!^)([A-Z])/', ' $1', $field))." (max $max characters): "
+                    .'"'.(mb_strlen($row->$field) > 80 ? mb_substr($row->$field, 0, 77).'...' : $row->$field).'"';
             }
         }
 
@@ -179,6 +184,95 @@ final class TimetableParser
         }
 
         return [$code, $title, $teacher, $room];
+    }
+
+    /**
+     * One slot shared by parallel groups -> one class per group, as
+     * [course_code, course_title, teacher, room, group_label] lists.
+     *
+     * NUML writes them with "/" in the same cell, in the same order on every line:
+     *   UXD / MAD Lab  ·  Ms. Sana Ashraf / Ms. Anam Asghar  ·  IT Lab II / AI Lab 2 - Ibn e Rushd
+     * is UXD Lab (Ms. Sana Ashraf, IT Lab II - Ibn e Rushd) for Group A and MAD Lab
+     * (Ms. Anam Asghar, AI Lab 2 - Ibn e Rushd) for Group B. Imported as one class,
+     * that made a room "IT Lab II / AI Lab 2 - Ibn e Rushd" and a teacher "Ms. Sana
+     * Ashraf / Ms. Anam Asghar" who don't exist, and a longer pair of rooms didn't fit
+     * the room column and the class was refused.
+     *
+     * Split only when the course splits AND the teacher or the room splits into the
+     * same number of parts (a single teacher or room is shared by every group), so a
+     * course that only has a "/" in its name ("I/O Systems") stays one class. A course
+     * code stays one class too: both groups would get the same code.
+     *
+     * Words written once for every part are added back: the building after the last
+     * room ("Room # 54 / Room # 55 - Ghazali"), "Lab" after the last course ("UXD /
+     * MAD Lab"), and the words before a one-word part ("Foreign Language Arabic /
+     * German"), so each part matches the name the same room or course has elsewhere.
+     *
+     * @return list<array{0: string, 1: string, 2: string, 3: string, 4: string}>
+     */
+    public static function splitGroups(string $code, string $title, string $teacher, string $room): array
+    {
+        $whole = [[$code, $title, $teacher, $room, '']];
+        $titles = self::groupParts($title);
+        $count = count($titles);
+        if ($code !== '' || $count < 2 || $count > count(self::GROUP_LABELS)) {
+            return $whole;
+        }
+        $teachers = self::groupParts($teacher);
+        $rooms = self::groupParts($room);
+        $fits = fn (array $parts) => count($parts) === 1 || count($parts) === $count;
+        if (! $fits($teachers) || ! $fits($rooms) || (count($teachers) === 1 && count($rooms) === 1)) {
+            return $whole;
+        }
+
+        $titles = self::shareCourseWords($titles);
+        $rooms = self::shareBuilding($rooms);
+        $groups = [];
+        for ($i = 0; $i < $count; $i++) {
+            $groups[] = ['', $titles[$i], $teachers[$i] ?? $teachers[0], $rooms[$i] ?? $rooms[0], self::GROUP_LABELS[$i]];
+        }
+
+        return $groups;
+    }
+
+    /** "A / B" -> ["A", "B"]; no "/", or an empty part ("A /"), -> the text as one part. */
+    private static function groupParts(string $text): array
+    {
+        $parts = array_map('trim', preg_split('#/#u', $text));
+
+        return count($parts) > 1 && ! in_array('', $parts, true) ? $parts : [trim($text)];
+    }
+
+    /** ["UXD", "MAD Lab"] -> ["UXD Lab", "MAD Lab"];  ["Foreign Language Arabic", "German"] -> [..., "Foreign Language German"]. */
+    private static function shareCourseWords(array $titles): array
+    {
+        $last = $titles[count($titles) - 1];
+        if (preg_match('/\sLab$/i', $last)) {
+            $titles = array_map(fn ($t) => preg_match('/\bLab$/i', $t) ? $t : "$t Lab", $titles);
+        }
+        $firstWords = preg_split('/\s+/', $titles[0]);
+        $rest = array_slice($titles, 1);
+        if (count($firstWords) >= 2 && ! array_filter($rest, fn ($t) => preg_match('/\s/', preg_replace('/\sLab$/i', '', $t)))) {
+            $prefix = implode(' ', array_slice($firstWords, 0, -1));
+            if (preg_match('/\sLab$/i', $titles[0])) {   // "Foreign Language Arabic Lab / German Lab": the words before "Arabic"
+                $prefix = implode(' ', array_slice($firstWords, 0, -2));
+            }
+            if ($prefix !== '') {
+                $titles = [$titles[0], ...array_map(fn ($t) => "$prefix $t", $rest)];
+            }
+        }
+
+        return $titles;
+    }
+
+    /** ["Room # 54", "Room # 55 - Ghazali"] -> ["Room # 54 - Ghazali", "Room # 55 - Ghazali"]. */
+    private static function shareBuilding(array $rooms): array
+    {
+        if (count($rooms) < 2 || ! preg_match('/\s-\s(.+)$/u', $rooms[count($rooms) - 1], $m)) {
+            return $rooms;
+        }
+
+        return array_map(fn ($r) => preg_match('/\s-\s/u', $r) ? $r : "$r - $m[1]", $rooms);
     }
 
     // ------------------------------------------------------------------ FLAT layout
@@ -248,11 +342,13 @@ final class TimetableParser
                 continue;   // an empty slot
             }
 
-            $result->rows[] = new TimetableRow(
-                department: $department, section: $get('section') !== '' ? $get('section') : $sheet, day: $day,
-                startTime: $span[0], endTime: $span[1], courseTitle: $title !== '' ? $title : $code, courseCode: $code,
-                teacher: $get('teacher'), room: $get('room'), sourceSheet: $sheet, sourceRow: $r + 1,
-            );
+            foreach (self::splitGroups($code, $title !== '' ? $title : $code, $get('teacher'), $get('room')) as [$c, $t, $teacher, $room, $group]) {
+                $result->rows[] = new TimetableRow(
+                    department: $department, section: $get('section') !== '' ? $get('section') : $sheet, day: $day,
+                    startTime: $span[0], endTime: $span[1], courseTitle: $t, courseCode: $c,
+                    teacher: $teacher, room: $room, sourceSheet: $sheet, sourceRow: $r + 1, groupLabel: $group,
+                );
+            }
         }
     }
 
@@ -330,12 +426,14 @@ final class TimetableParser
                     continue;
                 }
                 [$code, $title, $teacher, $room] = $parsed;
-                $result->rows[] = new TimetableRow(
-                    department: $department, section: $sheet, day: $day, startTime: $start, endTime: $end,
-                    courseTitle: $title !== '' ? $title : $code, courseCode: $code, teacher: $teacher, room: $room,
-                    // the row in the ORIGINAL sheet (swapped back when transposed)
-                    sourceSheet: $sheet, sourceRow: $transposed ? $c + 1 : $r + 1,
-                );
+                foreach (self::splitGroups($code, $title !== '' ? $title : $code, $teacher, $room) as [$cc, $t, $tch, $rm, $group]) {
+                    $result->rows[] = new TimetableRow(
+                        department: $department, section: $sheet, day: $day, startTime: $start, endTime: $end,
+                        courseTitle: $t, courseCode: $cc, teacher: $tch, room: $rm,
+                        // the row in the ORIGINAL sheet (swapped back when transposed)
+                        sourceSheet: $sheet, sourceRow: $transposed ? $c + 1 : $r + 1, groupLabel: $group,
+                    );
+                }
             }
         }
 

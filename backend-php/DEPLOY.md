@@ -63,6 +63,20 @@ In the service's **Environment** tab:
 certificate's contents. Render puts it at `/etc/secrets/ca.pem`, and
 `DB_SSL_CA` makes the connection verify Aiven's certificate.
 
+**Teacher signup (cutover order).** Teacher signup is open by default: a
+`@numl.edu.pk` email makes a teacher at once, but only a coordinator or an admin
+can link a new teacher account to its teacher record. So before teachers are told
+to sign up, each department's coordinator account must exist (made by an admin,
+`PUT /api/admin/users/{id}` `{role: "coordinator"}` after #136), or the new teachers
+wait unlinked. Until then add `SIGNUP_STAFF_DOMAINS` with an **empty** value, which
+closes teacher signup; to open it, **delete the variable** (an empty one still
+counts as set and keeps it closed).
+
+**Who does it:** the admin who deploys this to production adds the empty
+`SIGNUP_STAFF_DOMAINS` on Render **before** the deploy (the new default opens
+teacher signup the moment it goes live), and deletes it once every department's
+coordinator exists.
+
 `APP_ENV=production` and `APP_DEBUG=false` are already set in the image.
 Leave them alone: with debug on, errors show file paths to anyone.
 
@@ -99,13 +113,19 @@ The database starts empty. Load the demo accounts and timetable **from your
 laptop against the staging database** (free Render services have no Shell tab).
 In PowerShell, from `backend-php/`:
 
+**Wait for the Timetable's coordinator pages before seeding.** The seed makes a
+coordinator (`crd-100302`), and until the frontend that knows that role (#139) is
+live, that account would see "has no timetable page" after logging in. Deploys
+never seed by themselves (`docker/start.sh` only migrates), so run this only
+after #139 is merged and on Netlify.
+
 ```
 $env:DB_CONNECTION="mysql"; $env:DB_URL="<the timetable_php URI>"; $env:DB_SSL_CA="<path to ca.pem>"
 $env:SEED_PASSWORD="<8+ characters, shared with the team privately>"
 php artisan demo:seed
 ```
 
-It prints the 7 demo accounts (admin, HOD, 2 teachers, 3 students); all but the
+It prints the 8 demo accounts (admin, HOD, coordinator, 2 teachers, 3 students); all but the
 last student log in with `SEED_PASSWORD`. Running it again adds nothing. Before
 each demo, `php artisan demo:seed --reset` puts it back to the start: it
 **deletes every swap request, makeup class and notification**, reloads the demo
@@ -116,7 +136,104 @@ Then import the real timetable on the website (admin → import) or with
 `POST /api/timetable/import`, `dry_run=true` first. The rooms the import creates
 have no capacity yet; set it (`PUT /api/rooms/{id}`), or makeup won't offer them.
 
+The Archive's software page reads its list from the database: `demo:seed` adds the
+60 starting tools, and a database without demo data gets them with
+`php artisan software:defaults` (once; it only adds tools whose name is missing,
+so it never undoes an admin's edits). After that, admins keep the list.
+**Don't run either command on production once admins have started removing
+tools:** each brings back every starting tool whose name is missing, including
+the ones an admin deleted on purpose. (`demo:seed` is for staging and demos only.)
+
+At cutover every existing room is **shared** (no department), so no HOD or
+coordinator can edit one (403, "ask an admin") until an admin gives each room
+its department (`PUT /api/rooms/{id}` `{department_id}`, or the Rooms tab on My
+Department). Do that before telling departments to manage their rooms.
+
 Close that terminal afterwards, so the next command doesn't hit staging by accident.
+
+## Admin accounts (the 5 of us)
+
+There is no admin signup page. Each admin makes their own account, in the same
+kind of terminal as above (pointed at the right database):
+
+```
+php artisan admin:create you@gmail.com "Your Name"
+```
+
+Use a **personal** email: NUML emails are refused, they are for student
+accounts. It asks you to type the email again (a typo would send your reset
+codes to a stranger), then shows the database (driver / host / name) and asks
+**"Write to this database?"**: check it before answering yes. The password is
+asked twice at a hidden prompt and only its hash is saved; never put it in a
+command, a seeder or git. Admin passwords need **12 characters** at least (8 for
+everyone else). Run it on staging now, and again on production after the
+cutover (the databases are separate).
+
+Each of you needs that database's `DB_URL` on your own laptop. Pass it in
+person or through a password manager, never in a group chat or an email.
+It can't run on the server instead: free Render services have no Shell tab, and
+a one-off job needs a paid plan.
+
+**On Windows, use PowerShell, cmd or Windows Terminal.** The hidden prompt runs
+Symfony's `hiddeninput.exe`, which needs a real console. In Git Bash (mintty) it
+reads nothing, so the empty password is refused and nothing is saved; the
+password is never shown either way. From Git Bash, `winpty php artisan ...` works.
+
+**When your admin exists, take `DB_URL` out of your `.env` again** (comment the
+line out, as the top of `.env` shows), so no later `artisan` command on your
+laptop touches that database. **After the fifth admin is made on production,
+rotate the production database password** (Aiven → the service → Users →
+Reset password), then update `DB_URL` on Render; the five laptop copies stop
+working. The same for staging once its five admins exist.
+
+**Rotation has an owner and a deadline** (review of #132): **Sajawal Aslam**
+rotates both passwords, staging and production, on the day the fifth admin is
+made on that database, and in any case **before the production cutover**, and
+ticks the "DB password rotated" row below. Rotation happens on that date even if
+someone hasn't made their admin yet: the owner then runs `php artisan
+admin:create` for them with their personal email and a temporary password, and
+they set their own with **Forgot password** (the code goes to their email). The
+`DB_URL` is never sent to them again after rotation.
+
+Then log in once as admin and open **Review uploads** (`?status=pending`): an
+upload made before your account existed has no notification for you.
+
+| Admin | Staging | Production |
+|---|---|---|
+| 1 | [ ] | [ ] |
+| 2 | [ ] | [ ] |
+| 3 | [ ] | [ ] |
+| 4 | [ ] | [ ] |
+| 5 | [ ] | [ ] |
+| DB password rotated (Sajawal Aslam, by cutover) | [ ] | [ ] |
+
+A forgotten admin password:
+
+1. **"Forgot password?"** on the admin login page; the code goes to that
+   personal email.
+2. If the email doesn't arrive (forgot-password answers the same even when
+   sending fails), from a terminal pointed at that database:
+
+   ```
+   php artisan admin:reset-password you@gmail.com
+   ```
+
+   Same checks and hidden prompt; that admin's older sessions are logged out,
+   and an unused Forgot-password code for that email stops working.
+
+Another admin can't set it through the website: `PUT /api/admin/users/{id}`
+refuses a password for an admin or for any account with an email.
+
+Both commands write one line to the log **of the laptop they ran on**
+(`storage/logs/laravel.log`: who, never the password), not to the server's log.
+A database audit table that records them on the server is tracked in its own issue.
+
+**An admin locked out by the login limit** (someone sending wrong passwords for
+that email from 3 or more addresses keeps the 30-a-minute per-account limit
+full): `admin:reset-password` does not help, because the limit counts tries,
+not passwords. The counters are in the container's file cache, so **restarting
+the service on Render** (Manual Deploy → Restart) clears them; the other admins
+were never affected. See the contract's known trade-offs.
 
 ## Notes
 
@@ -126,6 +243,18 @@ Close that terminal afterwards, so the next command doesn't hit staging by accid
   after that takes about a minute.
 - Logs: Render → **Logs**. Laravel writes to the log stream (`LOG_CHANNEL=stderr`).
 - Every push to `main` that touches `backend-php/` redeploys (Render's auto-deploy).
+- **Before the first deploy with the NUML grading scale (#145), on staging and
+  again on production** (the migration runs on each), back up
+  `grade_records` (Aiven → the database → Backups, or
+  `mysqldump ... timetable_php grade_records`): its migration moves old A-, B-
+  and C- grades to B+, C+ and D+ and can't be undone.
+- File size limits, from the outside in: Cloudflare takes requests up to 100 MB
+  (free plan); Apache's default `LimitRequestBody` is 1 GB; PHP takes
+  `upload_max_filesize=25M` and `post_max_size=26M` (the `Dockerfile`); then each
+  endpoint has its own, smaller one (imports 10 MB, exam papers and lecture
+  slides as in the contract). Raise the `Dockerfile` values first if an endpoint
+  ever needs more than 25 MB. A file over PHP's limit never reaches Laravel, so
+  the answer is a plain 413 or an empty-file 400 instead of the endpoint's message.
 
 ## Uploads: Supabase Storage
 

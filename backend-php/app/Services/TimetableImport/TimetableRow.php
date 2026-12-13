@@ -17,5 +17,7 @@ final class TimetableRow
         public string $room = '',
         public string $sourceSheet = '',
         public int $sourceRow = 0,
+        /** "Group A", "Group B", ... when one slot of a section is split into parallel groups; "" otherwise. */
+        public string $groupLabel = '',
     ) {}
 }

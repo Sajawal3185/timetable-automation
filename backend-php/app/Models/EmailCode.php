@@ -9,7 +9,7 @@ class EmailCode extends Model
 {
     public $timestamps = false;
 
-    protected $fillable = ['email', 'purpose', 'code_hash', 'expires_at', 'attempts', 'sent_at'];
+    protected $fillable = ['email', 'purpose', 'code_hash', 'expires_at', 'attempts', 'sent_at', 'locked_until'];
 
     protected $hidden = ['code_hash'];
 
@@ -19,6 +19,7 @@ class EmailCode extends Model
             'expires_at' => 'datetime',
             'sent_at' => 'datetime',
             'attempts' => 'integer',
+            'locked_until' => 'datetime',
         ];
     }
 }

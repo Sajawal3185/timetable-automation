@@ -2,9 +2,8 @@
 
 namespace App\Http\Requests;
 
-use App\Rules\MaxBytes;
-use App\Rules\NoNulByte;
 use App\Rules\NotBlankInteger;
+use App\Services\Security;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -21,7 +20,8 @@ class CreateUserRequest extends FormRequest
             // strict MySQL refuses longer values with a 500. Python has no cap.
             'name' => ['required', 'string', 'max:100'],
             'identifier' => ['required', 'string', 'max:150'],
-            'password' => ['required', 'string', 'min:8', new MaxBytes, new NoNulByte],
+            // 12+ for a new admin, 8+ for anyone else (Security::minPassword).
+            'password' => Security::passwordRules(is_string($this->input('role')) ? $this->input('role') : null),
             'role' => ['required', 'string'],
             'department_id' => ['nullable', new NotBlankInteger, 'integer'],
         ];

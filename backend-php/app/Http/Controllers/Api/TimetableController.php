@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\UnreadableFile;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TimetableEntryResource;
+use App\Models\Department;
 use App\Models\Section;
+use App\Models\SwapRequest;
 use App\Models\TimetableEntry;
 use App\Services\TimetableImport\ImportIssue;
 use App\Services\TimetableImport\SheetReader;
@@ -12,11 +15,15 @@ use App\Services\TimetableImport\TimetableLoader;
 use App\Services\TimetableImport\TimetableParser;
 use App\Services\TimetableImport\TimetableRow;
 use App\Support\DayTime;
+use App\Support\DryRun;
+use App\Support\OwnSection;
+use App\Support\Roles;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -24,6 +31,8 @@ use Throwable;
  *   GET  /api/timetable         list entries; the personal timetable calls it with teacher_id or section_id
  *   POST /api/timetable/import  upload a department timetable. Python reads .xlsx and .csv;
  *                               PHP also reads .xls and .pdf (see PdfTableReader).
+ *                               replace=true: the department's current classes go first.
+ * One class by hand: TimetableEntryController.
  */
 class TimetableController extends Controller
 {
@@ -45,6 +54,7 @@ class TimetableController extends Controller
         ]);
 
         $query = TimetableEntry::query();
+        OwnSection::limit($query, $request->user(), $q['section_id'] ?? null);
         foreach (['section_id', 'teacher_id', 'room_id', 'course_id'] as $column) {
             if ($q[$column] ?? null) {   // 0 means "no filter", as in Python
                 $query->where($column, $q[$column]);
@@ -67,7 +77,8 @@ class TimetableController extends Controller
     }
 
     /**
-     * Upload a department timetable (.xlsx, .xls, .csv or .pdf). HOD/admin.
+     * Upload a department timetable (.xlsx, .xls, .csv or .pdf). An admin for any
+     * department; a HOD or coordinator for their own only.
      * dry_run=true (the default) only previews: nothing is saved. With
      * dry_run=false the classes are split into sections, courses, teachers and
      * rooms and saved in one transaction (all or nothing).
@@ -77,21 +88,26 @@ class TimetableController extends Controller
         $request->validate([
             'department_code' => ['required', 'string'],
             'dry_run' => ['sometimes', 'nullable'],
+            'replace' => ['sometimes', 'nullable', 'in:true,false,1,0,on,off,yes,no,'],
             'file' => ['required', 'file'],
         ]);
-        $dryRun = filter_var($request->input('dry_run', true), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        if ($dryRun === null) {
-            throw ValidationException::withMessages(['dry_run' => 'Input should be a valid boolean']);
-        }
+        $dryRun = DryRun::from($request);   // missing or blank: true
+        // A new version of the department's timetable: its current classes go first,
+        // in the same transaction, so a class that moved isn't left in its old slot.
+        $replace = in_array(strtolower((string) $request->input('replace', '')), ['true', '1', 'on', 'yes'], true);
 
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
         if (! in_array(strtolower(pathinfo($originalName, PATHINFO_EXTENSION)), SheetReader::EXTENSIONS, true)) {
-            abort(400, 'Upload an .xlsx, .csv or .pdf file');
+            abort(400, 'Upload an .xlsx, .xls, .csv or .pdf file');
         }
         $code = strtoupper(trim($request->input('department_code')));
         if (! in_array($code, TimetableParser::DEPARTMENTS, true)) {
             abort(422, 'department_code must be one of '.json_encode(TimetableParser::DEPARTMENTS));
+        }
+        $departmentId = Department::whereRaw('LOWER(code) = ?', [strtolower($code)])->orderBy('id')->value('id');
+        if (! Roles::managesDepartment($request->user(), $departmentId)) {
+            abort(403, "You can only upload your own department's timetable");
         }
         if ($file->getSize() > self::MAX_IMPORT_MB * 1024 * 1024) {
             abort(413, 'File too large (max '.self::MAX_IMPORT_MB.' MB)');
@@ -102,8 +118,12 @@ class TimetableController extends Controller
 
         try {
             $sheets = SheetReader::read($file->getRealPath(), $originalName);
-        } catch (Throwable $e) {   // a corrupt workbook, an encrypted or scanned PDF, ...
-            abort(400, 'Could not read the file: '.$e->getMessage());
+        } catch (UnreadableFile $e) {   // our own reader's message, written for the uploader
+            abort(400, $e->getMessage());
+        } catch (Throwable $e) {   // a corrupt workbook, an encrypted PDF, ...
+            // The library's own message can hold server paths: it goes to the log only.
+            Log::warning('Import: file not readable', ['file' => $originalName, 'error' => $e->getMessage()]);
+            abort(400, SheetReader::UNREADABLE);
         }
 
         $parsed = TimetableParser::parse($sheets, $code);
@@ -129,20 +149,41 @@ class TimetableController extends Controller
             'courses_created' => 0,
             'teachers_created' => 0,
             'rooms_created' => [],
+            'replace' => $replace,
+            // with replace: the department's classes (and swap requests on them) that go first
+            'entries_to_remove' => $replace ? self::departmentEntries($departmentId)->count() : 0,
+            'entries_removed' => 0,
+            'swaps_removed' => 0,
         ];
+        // Nothing valid: nothing is saved, and with replace nothing is removed either.
         if ($dryRun || $good === []) {
             return response()->json($report);
         }
 
+        $removed = ['entries_removed' => 0, 'swaps_removed' => 0];
         try {
-            $summary = DB::transaction(fn () => TimetableLoader::load($good, $code));
+            $summary = DB::transaction(function () use ($good, $code, $replace, $departmentId, &$removed) {
+                if ($replace) {
+                    $ids = self::departmentEntries($departmentId)->pluck('id')->all();
+                    foreach (array_chunk($ids, 500) as $chunk) {
+                        $removed['swaps_removed'] += SwapRequest::whereIn('entry_id', $chunk)->orWhereIn('target_entry_id', $chunk)->delete();
+                        $removed['entries_removed'] += TimetableEntry::whereIn('id', $chunk)->delete();
+                    }
+                }
+
+                return TimetableLoader::load($good, $code);
+            });
         } catch (Throwable $e) {
             report($e);
             abort(500, 'Import failed and was rolled back: '.$e->getMessage());
         }
+        if ($replace) {
+            Log::info('Timetable replaced', ['department' => $code, ...$removed, 'by' => $request->user()->id]);
+        }
 
         return response()->json([
             ...$report,
+            ...$removed,
             'entries_created' => $summary->entriesCreated,
             'entries_skipped_existing' => $summary->entriesSkippedExisting,
             'sections_created' => $summary->sectionsCreated,
@@ -150,5 +191,11 @@ class TimetableController extends Controller
             'teachers_created' => $summary->teachersCreated,
             'rooms_created' => $summary->roomsCreated,
         ]);
+    }
+
+    /** The classes of every section of the department (none when it doesn't exist yet). */
+    private static function departmentEntries(int|string|null $departmentId): Builder
+    {
+        return TimetableEntry::whereIn('section_id', Section::select('id')->where('department_id', (int) ($departmentId ?? 0)));
     }
 }

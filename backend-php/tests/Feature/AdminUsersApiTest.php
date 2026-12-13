@@ -39,7 +39,7 @@ class AdminUsersApiTest extends TestCase
 
         $all = $this->getJson('/api/admin/users')->assertOk()->assertHeader('X-Total-Count', '4');
         $this->assertSame(['A Waiting', 'Admin', 'B Linked', 'C Student'], array_column($all->json(), 'name'));
-        $this->assertSame(['id', 'name', 'role', 'identifier', 'department_id', 'section_id', 'teacher_id', 'email', 'email_verified', 'is_active'],
+        $this->assertSame(['id', 'name', 'role', 'identifier', 'department_id', 'section_id', 'teacher_id', 'email', 'email_verified', 'is_active', 'roll_number'],
             array_keys($all->json(0)));
         $this->assertArrayNotHasKey('password_hash', $all->json(0));
 
@@ -49,6 +49,52 @@ class AdminUsersApiTest extends TestCase
         $this->assertSame([$waiting->id], array_column($this->getJson('/api/admin/users?unlinked=true')->json(), 'id'));
         $this->assertCount(1, $this->getJson('/api/admin/users?limit=1&skip=1')->json());
         $this->getJson('/api/admin/users?role=boss')->assertStatus(422);
+    }
+
+    public function test_search_by_name_login_email_or_roll_number(): void
+    {
+        User::factory()->student()->create(['name' => 'Ali Hassan', 'identifier' => 'numl-f24-26789',
+            'email' => 'numl-f24-26789@numls.edu.pk', 'roll_number' => 'se-9244330', 'department_id' => $this->se->id]);
+        User::factory()->student()->create(['name' => 'Hina Malik', 'identifier' => 'cs-9255101', 'roll_number' => null]);
+        User::factory()->teacher()->create(['name' => 'Dr. 100% Sure', 'identifier' => 'tr-1', 'department_id' => $this->se->id]);
+        $this->asUser($this->admin);
+        $names = fn (string $q) => array_column($this->getJson('/api/admin/users?'.$q)->assertOk()->json(), 'name');
+
+        $this->assertSame(['Ali Hassan'], $names('search=SE-9244'));          // roll number, any case
+        $this->assertSame(['Ali Hassan'], $names('search=f24-26789'));        // login ID / email
+        $this->assertSame(['Hina Malik'], $names('search=%20%20hina%20'));          // name, trimmed
+        $this->assertSame(['Dr. 100% Sure'], $names('search=%25'));           // % is a plain character
+        $this->assertSame([], $names('search=_'));                            // and so is _
+        $this->assertSame(['Ali Hassan'], $names('search=hassan&role=student'));  // with the other filters
+        $this->getJson('/api/admin/users?search='.str_repeat('x', 101))->assertStatus(422);
+
+        // a coordinator searches their own department's staff only
+        $this->asRole('coordinator', ['department_id' => $this->se->id, 'name' => 'Coord']);
+        $this->assertSame(['Dr. 100% Sure'], $names('search=sure'));
+        $this->assertSame([], $names('search=hassan'));
+        $this->assertSame([], $names('search=hassan&role=student'));   // asking for students doesn't widen it
+    }
+
+    public function test_search_edge_cases(): void   // review of #143
+    {
+        User::factory()->teacher()->create(['name' => 'Wow! Teacher', 'identifier' => 'tr-1']);
+        User::factory()->teacher()->create(['name' => 'Wow Teacher', 'identifier' => 'tr-2']);
+        User::factory()->student()->create(['name' => 'Old Row', 'identifier' => 'OLD-ID', 'email' => 'Old.Row@Numls.edu.pk']);
+        $this->asUser($this->admin);
+        $names = fn (string $q) => array_column($this->getJson('/api/admin/users?'.$q)->assertOk()->json(), 'name');
+        $all = count($names(''));
+
+        $this->assertSame(['Wow! Teacher'], $names('search=!'));             // ! is a plain character too (the ESCAPE one)
+        $this->assertSame(['Wow! Teacher'], $names('search=w!'));
+        $this->assertCount($all, $names('search=%20%20%20'));                // spaces only: no search
+        $this->assertSame(['Old Row'], $names('search=old-id'));             // stored in capitals: still found
+        $this->assertSame(['Old Row'], $names('search=old.row@'));
+
+        // the total counts the matches, not the page
+        $this->getJson('/api/admin/users?search=teacher&limit=1')->assertOk()->assertHeader('X-Total-Count', '2')->assertJsonCount(1);
+        // the two pages hold both, whichever order the collation gives "Wow " and "Wow!" (SQLite vs MySQL)
+        $this->assertEqualsCanonicalizing(['Wow Teacher', 'Wow! Teacher'],
+            [...$names('search=teacher&limit=1'), ...$names('search=teacher&skip=1&limit=1')]);
     }
 
     public function test_only_admins_use_the_users_screen(): void
@@ -136,8 +182,11 @@ class AdminUsersApiTest extends TestCase
         $this->putJson("/api/admin/users/{$user->id}", ['department_id' => null])->assertStatus(400);   // a HOD keeps one
         $this->putJson("/api/admin/users/{$user->id}", ['department_id' => 999])->assertStatus(400)->assertExactJson(['detail' => 'Department not found']);
         $this->putJson("/api/admin/users/{$user->id}", ['role' => 'student'])->assertStatus(400);
-        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'admin'])->assertOk()->assertJsonPath('role', 'admin');
-        $this->assertSame('admin', $user->fresh()->role);
+        // admins come from admin:create only, never from this screen
+        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'admin'])->assertStatus(400)
+            ->assertExactJson(['detail' => 'role must be one of: teacher, hod, coordinator']);
+        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'coordinator'])->assertOk()->assertJsonPath('role', 'coordinator');
+        $this->assertSame('coordinator', $user->fresh()->role);
     }
 
     public function test_nobody_changes_their_own_role(): void
@@ -154,16 +203,16 @@ class AdminUsersApiTest extends TestCase
     {
         $user = User::factory()->role('teacher')->create(['department_id' => $this->se->id]);
         $token = $this->tokenFor($user);
-        $this->asUser($this->admin)->putJson("/api/admin/users/{$user->id}", ['role' => 'admin'])->assertOk();
+        $this->asUser($this->admin)->putJson("/api/admin/users/{$user->id}", ['role' => 'coordinator'])->assertOk();
 
-        // The role comes from the database, not the token: the old token now opens admin pages.
+        // The role comes from the database, not the token: the old token now opens the users screen.
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->getJson('/api/admin/users')->assertOk();
     }
 
     public function test_demotion_takes_effect_on_the_next_request(): void
     {
-        $other = User::factory()->role('admin')->create();
+        $other = User::factory()->role('coordinator')->create(['department_id' => $this->se->id]);
         $token = $this->tokenFor($other);
         $this->asUser($this->admin)->putJson("/api/admin/users/{$other->id}", ['role' => 'teacher'])->assertOk()
             ->assertJsonPath('role', 'teacher');
@@ -178,7 +227,8 @@ class AdminUsersApiTest extends TestCase
         $record = Teacher::factory()->create(['user_id' => User::factory()->role('teacher')->create()->id]);
         $this->asUser($this->admin);
 
-        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'admin', 'teacher_id' => $record->id])->assertStatus(409);
+        $this->putJson("/api/admin/users/{$user->id}", ['role' => 'hod', 'department_id' => $this->se->id, 'teacher_id' => $record->id])
+            ->assertStatus(409);
         $this->assertSame('teacher', $user->fresh()->role);
     }
 
@@ -186,10 +236,10 @@ class AdminUsersApiTest extends TestCase
     {
         $user = User::factory()->role('teacher')->create();
         Log::spy();
-        $this->asUser($this->admin)->putJson("/api/admin/users/{$user->id}", ['role' => 'admin'])->assertOk();
+        $this->asUser($this->admin)->putJson("/api/admin/users/{$user->id}", ['role' => 'hod', 'department_id' => $this->se->id])->assertOk();
 
         Log::shouldHaveReceived('info')->once()->with('Role changed',
-            ['user_id' => $user->id, 'from' => 'teacher', 'to' => 'admin', 'by' => $this->admin->id]);
+            ['user_id' => $user->id, 'from' => 'teacher', 'to' => 'hod', 'by' => $this->admin->id]);
     }
 
     public function test_a_students_department_follows_their_section(): void
@@ -258,5 +308,78 @@ class AdminUsersApiTest extends TestCase
     {
         $this->getJson('/api/sections')->assertUnauthorized();
         $this->getJson('/api/teachers')->assertUnauthorized();
+    }
+
+    public function test_admin_sets_a_new_password_for_an_account_without_email(): void
+    {
+        Log::spy();
+        $student = User::factory()->role('student')->create(['identifier' => 'se-9244330', 'email' => null]);
+        $oldToken = $this->tokenFor($student);
+
+        $this->asUser($this->admin);
+        $this->putJson("/api/admin/users/{$student->id}", ['password' => 'short'])->assertStatus(422);
+        $this->putJson("/api/admin/users/{$student->id}", ['password' => 'new-password-1'])->assertOk()
+            ->assertJsonMissingPath('password')->assertJsonMissingPath('password_hash');
+
+        $this->postJson('/api/auth/login', ['identifier' => 'se-9244330', 'password' => 'new-password-1'])->assertOk();
+        $this->withToken($oldToken)->getJson('/api/auth/me')->assertUnauthorized();   // old sessions end
+        Log::shouldHaveReceived('info')->withArgs(fn ($msg, $ctx = []) => $msg === 'Password set by admin'
+            && $ctx === ['user_id' => $student->id, 'by' => $this->admin->id])->once();
+
+        $this->asRole('hod', ['department_id' => $this->se->id]);
+        $this->putJson("/api/admin/users/{$student->id}", ['password' => 'new-password-2'])->assertForbidden();
+    }
+
+    public function test_admin_cannot_set_the_password_of_an_account_with_email_or_of_an_admin(): void
+    {
+        $withEmail = User::factory()->role('teacher')->create(['email' => 'ali.khan@numl.edu.pk']);
+        $otherAdmin = User::factory()->role('admin')->create(['email' => null]);
+        $this->asUser($this->admin);
+
+        $this->putJson("/api/admin/users/{$withEmail->id}", ['password' => 'new-password-1'])->assertStatus(400)
+            ->assertExactJson(['detail' => 'This account has an email: its owner uses Forgot password']);
+        foreach ([$otherAdmin, $this->admin] as $admin) {
+            $this->putJson("/api/admin/users/{$admin->id}", ['password' => 'new-password-1'])->assertStatus(400)
+                ->assertExactJson(['detail' => "An admin's password can't be set here"]);
+        }
+        // an admin with an email gets the admin message, not the email one (the contract's wording)
+        $adminWithEmail = User::factory()->role('admin')->create(['email' => 'someone@example.com']);
+        $this->putJson("/api/admin/users/{$adminWithEmail->id}", ['password' => 'new-password-1'])->assertStatus(400)
+            ->assertExactJson(['detail' => "An admin's password can't be set here"]);
+        // and an admin can't be demoted here at all (admin:create makes and keeps admins)
+        $this->putJson("/api/admin/users/{$otherAdmin->id}", ['role' => 'teacher', 'password' => 'new-password-1'])
+            ->assertStatus(400)->assertExactJson(['detail' => 'Only teacher, HOD and coordinator accounts can change role']);
+        $this->assertSame('admin', $otherAdmin->fresh()->role);   // the role change rolled back too
+
+        foreach ([$withEmail, $otherAdmin] as $user) {
+            $this->assertSame($user->password_hash, $user->fresh()->password_hash);   // unchanged
+        }
+    }
+
+    public function test_admin_corrects_or_frees_a_students_roll_number(): void
+    {
+        $squatter = User::factory()->role('student')->create(['roll_number' => 'se-9244330']);
+        $other = User::factory()->role('student')->create(['roll_number' => 'se-1111111']);
+        $this->asUser($this->admin);
+
+        // freed: the real owner can now sign up with it
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => null])->assertOk()->assertJsonPath('roll_number', null);
+        // corrected, saved the way signup saves it
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => ' SE-7777777 '])->assertOk()
+            ->assertJsonPath('roll_number', 'se-7777777');
+
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => 'SE-1111111'])->assertStatus(409)
+            ->assertExactJson(['detail' => 'That roll number belongs to another account']);
+        $roster = User::factory()->role('student')->create(['identifier' => 'se-2222222', 'roll_number' => null]);
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => 'se-2222222'])->assertStatus(409);
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => '7777777'])->assertStatus(400);
+        // an empty form field is not "free it": only null is (empty strings are not turned into null)
+        $this->putJson("/api/admin/users/{$squatter->id}", ['roll_number' => ''])->assertStatus(400);
+        $teacher = User::factory()->role('teacher')->create();
+        $this->putJson("/api/admin/users/{$teacher->id}", ['roll_number' => 'se-3333333'])->assertStatus(400)
+            ->assertExactJson(['detail' => 'Only student accounts have a roll number']);
+
+        $this->assertSame('se-7777777', $squatter->fresh()->roll_number);
+        $this->assertSame(['se-1111111', null], [$other->fresh()->roll_number, $roster->fresh()->roll_number]);
     }
 }

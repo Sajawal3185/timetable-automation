@@ -17,6 +17,7 @@ use App\Services\Notifier;
 use App\Services\SchedulerRules;
 use App\Support\DayTime;
 use App\Support\Fmt;
+use App\Support\OwnSection;
 use App\Support\Roles;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -28,8 +29,8 @@ use InvalidArgumentException;
 
 /**
  * Makeup classes (backend/app/routers/makeup.py): find free slots, book one, list them.
- * Staff may search and book: a teacher for themselves, a HOD for their
- * department's teachers, an admin for anyone.
+ * Staff may search and book: a teacher for themselves, a HOD or coordinator for
+ * their department's teachers, an admin for anyone.
  */
 class MakeupController extends Controller
 {
@@ -65,6 +66,15 @@ class MakeupController extends Controller
             abort(422, 'end_time must be after start_time');
         }
         self::refuseBadDay($b['day_of_week']);
+        // The timetable grid places a makeup by day_of_week, a week view by class_date:
+        // when both are given they must agree, or it lands in the wrong column
+        // (review of #134).
+        if (! empty($b['class_date'])) {
+            $weekday = CarbonImmutable::createFromFormat('!Y-m-d', $b['class_date'], DayTime::LOCAL_TIMEZONE)->format('l');
+            if ($weekday !== $b['day_of_week']) {
+                abort(422, "class_date {$b['class_date']} is a $weekday, not a {$b['day_of_week']}");
+            }
+        }
 
         $section = Section::find($b['section_id']);
         $teacher = Teacher::find($b['teacher_id']);
@@ -74,6 +84,9 @@ class MakeupController extends Controller
             abort(404, 'Section, teacher, course, or room not found');
         }
         self::checkBooksFor($request->user(), $teacher);
+        if (! $room->isUsableBy($section->department_id)) {
+            abort(409, "That room belongs to another department; use one of the section's department's rooms or a shared one");
+        }
 
         if ($unsuitable = SchedulerRules::roomSuitability($section->student_count, $room->capacity, $course->is_lab, $room->room_type)) {
             abort(409, $unsuitable[0]['message']);
@@ -124,7 +137,9 @@ class MakeupController extends Controller
     {
         $q = $request->validate(['section_id' => ['nullable', 'integer'], 'teacher_id' => ['nullable', 'integer']]);
 
-        $makeups = MakeupClass::where('status', 'scheduled')
+        $query = MakeupClass::where('status', 'scheduled');
+        OwnSection::limit($query, $request->user(), $q['section_id'] ?? null);
+        $makeups = $query
             ->when($q['section_id'] ?? null, fn ($w, $id) => $w->where('section_id', $id))
             ->when($q['teacher_id'] ?? null, fn ($w, $id) => $w->where('teacher_id', $id))
             ->orderBy('day_of_week')->orderBy('start_time')->get();
@@ -132,13 +147,13 @@ class MakeupController extends Controller
         return MakeupClassResource::collection($makeups);
     }
 
-    /** 403 unless the user may act for this teacher: themselves, a HOD's own department, or an admin. */
+    /**
+     * 403 unless the user may act for this teacher: themselves, their department's
+     * HOD or coordinator, or an admin.
+     */
     private static function checkBooksFor(User $user, Teacher $teacher): void
     {
-        if ($user->role === Roles::ADMIN || $teacher->user_id === $user->id) {
-            return;
-        }
-        if ($user->role === Roles::HOD && $user->department_id !== null && $user->department_id === $teacher->department_id) {
+        if ($teacher->user_id === $user->id || Roles::managesDepartment($user, $teacher->department_id)) {
             return;
         }
         abort(403, 'You can only book makeup classes for yourself');
@@ -148,6 +163,11 @@ class MakeupController extends Controller
     {
         if (! in_array($day, DayTime::DAYS, true)) {   // full names only, like Python's VALID_DAYS
             abort(422, 'Invalid day_of_week: '.DayTime::repr($day));
+        }
+        // The finder only ever offered Monday to Friday; booking now keeps to the
+        // same days, so a weekend makeup can't be saved by hand either.
+        if (! in_array($day, MakeupSolver::WEEKDAYS, true)) {
+            abort(422, "Makeup classes are held Monday to Friday, not on $day");
         }
     }
 }

@@ -52,6 +52,8 @@ class SwapsApiTest extends TestCase
             'teacher2' => User::factory()->role('teacher')->create(['department_id' => $se->id]),
             'hod' => User::factory()->role('hod')->create(['department_id' => $se->id]),
             'hod_cs' => User::factory()->role('hod')->create(['department_id' => $cs->id]),
+            'coordinator' => User::factory()->role('coordinator')->create(['department_id' => $se->id]),
+            'coordinator_cs' => User::factory()->role('coordinator')->create(['department_id' => $cs->id]),
             'admin' => User::factory()->role('admin')->create(),
         ];
         $secA = Section::factory()->create(['name' => 'BSSE-5A', 'department_id' => $se->id]);
@@ -129,6 +131,18 @@ class SwapsApiTest extends TestCase
         $this->assertStringContainsString('same course', $r->json('detail'));
     }
 
+    public function test_create_rejects_two_classes_already_at_the_same_day_and_time(): void
+    {
+        // e7: another teacher's class, Monday 09-10 like e1, in its own room and section
+        $e7 = $this->entry(Section::factory()->create(['department_id' => $this->secB->department_id]), $this->c2, $this->t2, Room::factory()->create(), 'Monday', 9, 10);
+
+        $this->as('teacher')->postJson('/api/swap-requests', ['entry_id' => $this->e['e1']->id, 'target_entry_id' => $e7->id])
+            ->assertStatus(400)
+            ->assertExactJson(['detail' => 'Both classes are already on the same day and time; swapping them changes nothing']);
+        $this->assertSame(0, SwapRequest::count());
+        $this->assertSame(0, Notification::count());
+    }
+
     public function test_hard_clash_is_refused_with_conflict_list(): void
     {
         // e1 would move to Tuesday 11-12 in R-1, but e4 already has R-1 then.
@@ -175,6 +189,26 @@ class SwapsApiTest extends TestCase
             ->assertExactJson(['detail' => 'Swap request not found']);
         $this->assertSame('Monday', $this->e['e1']->fresh()->day_of_week);                       // untouched
         $this->as('admin')->postJson("/api/swap-requests/$sid/approve")->assertOk();             // admin: any department
+    }
+
+    public function test_the_departments_coordinator_decides_too(): void
+    {
+        $sid = $this->create()->json('id');
+
+        $this->as('coordinator_cs')->postJson("/api/swap-requests/$sid/approve")->assertForbidden()
+            ->assertExactJson(['detail' => 'You may not decide this swap request']);
+        $this->as('coordinator')->postJson("/api/swap-requests/$sid/approve")->assertOk()->assertJsonPath('status', 'approved');
+    }
+
+    public function test_the_departments_coordinator_rejects_too(): void
+    {
+        $sid = $this->create()->json('id');
+
+        $this->as('coordinator_cs')->postJson("/api/swap-requests/$sid/reject", ['note' => 'no'])->assertForbidden()
+            ->assertExactJson(['detail' => 'You may not decide this swap request']);
+        $this->as('coordinator')->postJson("/api/swap-requests/$sid/reject", ['note' => 'Room needed'])->assertOk()
+            ->assertJsonPath('status', 'rejected');
+        $this->assertSame('Monday', $this->e['e1']->fresh()->day_of_week);   // nothing moved
     }
 
     public function test_approve_rechecks_conflicts_at_decision_time(): void
@@ -232,6 +266,8 @@ class SwapsApiTest extends TestCase
         $this->assertSame([$theirs], $ids('teacher2'));
         $this->assertSame([$mine], $ids('hod'));      // pending only
         $this->assertSame([], $ids('hod_cs'));        // other department
+        $this->assertSame([$mine], $ids('coordinator'));
+        $this->assertSame([], $ids('coordinator_cs'));
         $this->assertSame([$mine], $ids('admin'));
         $this->as('student')->getJson('/api/swap-requests')->assertForbidden();
     }

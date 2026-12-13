@@ -20,6 +20,8 @@ class RoomResource extends JsonResource
             'name' => $this->name,
             'capacity' => $this->capacity,
             'building' => $this->building,
+            'room_type' => $this->room_type ?? 'lecture',
+            'department_id' => $this->department_id,   // null = shared
         ];
     }
 }

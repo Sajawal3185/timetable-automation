@@ -7,6 +7,7 @@ use App\Models\Room;
 use App\Models\SwapRequest;
 use App\Models\TimetableEntry;
 use App\Models\User;
+use App\Support\Fmt;
 use App\Support\Roles;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -44,7 +45,10 @@ final class SwapService
         return $user->role === Roles::TEACHER && $entry->teacher !== null && $entry->teacher->user_id === $user->id;
     }
 
-    /** An admin, or the HOD of the requester's department; never the requester themselves. */
+    /**
+     * An admin, or the HOD or coordinator of the requester's department; never the
+     * requester themselves.
+     */
     public static function canDecide(User $user, SwapRequest $swap): bool
     {
         $requester = $swap->requester;
@@ -52,11 +56,7 @@ final class SwapService
             return false;
         }
 
-        return match ($user->role) {
-            Roles::ADMIN => true,
-            Roles::HOD => $user->department_id !== null && $user->department_id === $requester->department_id,
-            default => false,
-        };
+        return Roles::managesDepartment($user, $requester->department_id);
     }
 
     public static function create(int $entryId, int $targetEntryId, ?string $reason): SwapRequest
@@ -77,6 +77,7 @@ final class SwapService
 
             [$entry, $target] = [$entries[$entryId], $entries[$targetEntryId]];
             self::refuseSameClass($entry, $target);
+            self::refuseSameSlot($entry, $target);
             $swap = SwapRequest::create([
                 'requester_teacher_id' => $entry->teacher_id,   // the requester owns `entry`
                 'entry_id' => $entryId, 'target_entry_id' => $targetEntryId,
@@ -150,8 +151,8 @@ final class SwapService
     }
 
     /**
-     * Teachers: their own requests. HOD: the pending requests of their
-     * department. Admin: every pending request (an admin has no department).
+     * Teachers: their own requests. HOD and coordinator: the pending requests of
+     * their department. Admin: every pending request (an admin has no department).
      *
      * @return Collection<int, SwapRequest>
      */
@@ -163,7 +164,7 @@ final class SwapService
             Roles::TEACHER => $user->teacher
                 ? $query->where('requester_teacher_id', $user->teacher->id)->get()
                 : collect(),
-            Roles::HOD => $query->where('status', 'pending')
+            Roles::HOD, Roles::COORDINATOR => $query->where('status', 'pending')
                 ->whereHas('requester', fn ($q) => $q->where('department_id', $user->department_id))->get(),
             Roles::ADMIN => $query->where('status', 'pending')->get(),
             default => abort(403, 'Not allowed to list swap requests'),
@@ -207,6 +208,19 @@ final class SwapService
         if ($a->term === $b->term && $a->section_id === $b->section_id
             && $a->course_id === $b->course_id && $a->group_label === $b->group_label) {
             abort(400, 'Both classes are the same course for the same section; nothing to swap');
+        }
+    }
+
+    /**
+     * A swap exchanges day and times only: two classes already at the same day
+     * and times would come out exactly as they went in.
+     */
+    private static function refuseSameSlot(TimetableEntry $a, TimetableEntry $b): void
+    {
+        if ($a->day_of_week === $b->day_of_week
+            && Fmt::time($a->start_time) === Fmt::time($b->start_time)
+            && Fmt::time($a->end_time) === Fmt::time($b->end_time)) {
+            abort(400, 'Both classes are already on the same day and time; swapping them changes nothing');
         }
     }
 
